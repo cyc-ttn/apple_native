@@ -1,5 +1,5 @@
 name: apple_native
-description: "The real iOS 26 and iOS 27 Liquid Glass controls in Flutter: native tab bars, buttons, menus, sliders, switches, alerts and sheets, with Cupertino fallbacks."
+description: "Native iOS and macOS Liquid Glass controls for Flutter: tab bars, buttons, menus, sheets and more. Requires iOS 26 or macOS 26."
 version: 2.7.0
 publish_to: none
 
