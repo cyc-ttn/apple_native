@@ -1,25 +1,21 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widgets.dart';
-import '../utils/version_detector.dart';
 import '../utils/icon_renderer.dart';
 import '../utils/modal_hide_mixin.dart';
+import '../utils/platform_guard.dart';
 import '../utils/theme_helper.dart';
 import '../channel/params.dart';
 import '../style/button_data.dart';
-import '../style/image_placement.dart';
-import '../style/sf_symbol.dart';
 import 'button.dart';
-import 'popup_menu_button.dart';
 
 /// A group of buttons that can be rendered together for proper Liquid Glass blending effects.
 ///
 /// This widget renders all buttons in a single SwiftUI view, allowing them
 /// to properly blend together when using glassEffectUnionId.
 ///
-/// On iOS 26+ and macOS 26+, this uses native SwiftUI rendering for proper
-/// Liquid Glass effects. For older versions, it falls back to Flutter widgets.
+/// Uses native SwiftUI rendering for proper Liquid Glass effects. Throws
+/// [UnsupportedError] on any platform but iOS and macOS.
 ///
 /// **Breaking Change in v1.1.0**: This widget now accepts [CNButtonData] models
 /// instead of [CNButton] widgets. Use the [CNGlassButtonGroup.fromWidgets]
@@ -102,8 +98,7 @@ class CNGlassButtonGroup extends StatefulWidget {
   /// iOS hybrid-composition z-order bleed (Issue #53) where host-page
   /// PlatformView pixels can leak through a sheet that also contains
   /// CN-widgets. Requires `CNTabBarRouteObserver()` to be registered in
-  /// the app's `navigatorObservers`. No effect on iOS < 26 / non-iOS
-  /// (Flutter fallback).
+  /// the app's `navigatorObservers`.
   ///
   /// When false, the native view stays while a modal (a dialog, popup or
   /// sheet) is up, and its Liquid Glass glow is clipped to the view's bounds
@@ -171,15 +166,7 @@ class _CNGlassButtonGroupState extends State<CNGlassButtonGroup>
 
   @override
   Widget build(BuildContext context) {
-    final isIOSOrMacOS =
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-    final shouldUseNative =
-        isIOSOrMacOS && PlatformVersion.shouldUseNativeGlass;
-
-    if (!shouldUseNative) {
-      return _buildFlutterFallback(context);
-    }
+    requireApplePlatform('CNGlassButtonGroup');
 
     // Issue #53 fix: while a modal is presented above our host route,
     // destroy the native group's PlatformView so it's removed from the
@@ -484,161 +471,6 @@ class _CNGlassButtonGroupState extends State<CNGlassButtonGroup>
       if (!a[i].equals(b[i])) return false;
     }
     return true;
-  }
-
-  Widget _buildFlutterFallback(BuildContext context) {
-    final children = _usingWidgets
-        ? _buildWidgetChildren()
-        : _buildDataChildren();
-
-    if (widget.axis == Axis.horizontal) {
-      return Wrap(
-        spacing: widget.spacing,
-        runSpacing: widget.spacing,
-        children: children,
-      );
-    } else {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: children
-            .map(
-              (child) => Padding(
-                padding: EdgeInsets.only(bottom: widget.spacing),
-                child: child,
-              ),
-            )
-            .toList(),
-      );
-    }
-  }
-
-  List<Widget> _buildWidgetChildren() {
-    return widget._buttonWidgets!.map((button) {
-      if (button.isIcon) {
-        return CNButton.icon(
-          icon: button.icon,
-          customIcon: button.customIcon,
-          imageAsset: button.imageAsset,
-          onPressed: button.onPressed,
-          enabled: button.enabled,
-          tint: button.tint,
-          badgeCount: button.badgeCount,
-          config: CNButtonConfig(
-            width: button.config.width,
-            style: button.config.style,
-            shrinkWrap: true,
-            padding: button.config.padding,
-            borderRadius: button.config.borderRadius,
-            minHeight: button.config.minHeight,
-            imagePadding: button.config.imagePadding,
-            imagePlacement: button.config.imagePlacement,
-            glassEffectUnionId: button.config.glassEffectUnionId,
-            glassEffectId: button.config.glassEffectId,
-            glassEffectInteractive: button.config.glassEffectInteractive,
-            interaction: button.config.interaction,
-          ),
-        );
-      } else {
-        return CNButton(
-          label: button.label!,
-          customIcon: button.customIcon,
-          imageAsset: button.imageAsset,
-          onPressed: button.onPressed,
-          enabled: button.enabled,
-          tint: button.tint,
-          config: CNButtonConfig(
-            width: button.config.width,
-            style: button.config.style,
-            shrinkWrap: true,
-            padding: button.config.padding,
-            borderRadius: button.config.borderRadius,
-            minHeight: button.config.minHeight,
-            imagePadding: button.config.imagePadding,
-            imagePlacement: button.config.imagePlacement,
-            glassEffectUnionId: button.config.glassEffectUnionId,
-            glassEffectId: button.config.glassEffectId,
-            glassEffectInteractive: button.config.glassEffectInteractive,
-            interaction: button.config.interaction,
-          ),
-        );
-      }
-    }).toList();
-  }
-
-  List<Widget> _buildDataChildren() {
-    return widget.buttons.map((data) {
-      if (data.isPopup) {
-        final items = data.popupItems!
-            .map(
-              (e) => CNPopupMenuItem(
-                label: e.label,
-                icon: e.sfSymbol != null && e.sfSymbol!.isNotEmpty
-                    ? CNSymbol(e.sfSymbol!, size: 18)
-                    : null,
-              ),
-            )
-            .toList();
-        return CNPopupMenuButton.icon(
-          buttonIcon: data.icon,
-          buttonCustomIcon: data.customIcon,
-          items: items,
-          onSelected: data.onMenuSelected!,
-          tint: data.tint,
-          buttonStyle: data.config.style,
-        );
-      }
-      if (data.isIcon) {
-        return CNButton.icon(
-          icon: data.icon,
-          customIcon: data.customIcon,
-          imageAsset: data.imageAsset,
-          onPressed: data.onPressed,
-          enabled: data.enabled,
-          tint: data.tint,
-          badgeCount: data.badgeCount,
-          config: CNButtonConfig(
-            width: data.config.width,
-            style: data.config.style,
-            shrinkWrap: true,
-            padding: data.config.padding,
-            borderRadius: data.config.borderRadius,
-            minHeight: data.config.minHeight,
-            imagePadding: data.config.imagePadding,
-            imagePlacement:
-                data.config.imagePlacement ?? CNImagePlacement.leading,
-            glassEffectUnionId: data.config.glassEffectUnionId,
-            glassEffectId: data.config.glassEffectId,
-            glassEffectInteractive: data.config.glassEffectInteractive,
-            interaction: data.config.interaction,
-          ),
-        );
-      } else {
-        return CNButton(
-          label: data.label!,
-          icon: data.icon,
-          customIcon: data.customIcon,
-          imageAsset: data.imageAsset,
-          onPressed: data.onPressed,
-          enabled: data.enabled,
-          tint: data.tint,
-          config: CNButtonConfig(
-            width: data.config.width,
-            style: data.config.style,
-            shrinkWrap: true,
-            padding: data.config.padding,
-            borderRadius: data.config.borderRadius,
-            minHeight: data.config.minHeight,
-            imagePadding: data.config.imagePadding,
-            imagePlacement:
-                data.config.imagePlacement ?? CNImagePlacement.leading,
-            glassEffectUnionId: data.config.glassEffectUnionId,
-            glassEffectId: data.config.glassEffectId,
-            glassEffectInteractive: data.config.glassEffectInteractive,
-            interaction: data.config.interaction,
-          ),
-        );
-      }
-    }).toList();
   }
 
   Future<Map<String, dynamic>> _buttonDataToMapAsync(

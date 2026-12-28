@@ -1,6 +1,6 @@
 import 'dart:io' show Platform;
 
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -87,10 +87,10 @@ void main() {
     );
   }
 
-  testWidgets('draws nothing off iOS', (tester) async {
+  testWidgets('throws off iOS', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     await tester.pumpWidget(page(ScrollController()));
-    expect(find.byType(UiKitView), findsNothing);
+    expect(tester.takeException(), isUnsupportedError);
     debugDefaultTargetPlatformOverride = null;
   });
 
@@ -116,7 +116,7 @@ void main() {
       );
       await tearDownView(tester);
     },
-    skip: skip || !PlatformVersion.shouldUseNativeGlass,
+    skip: skip,
   );
 
   testWidgets(
@@ -144,7 +144,7 @@ void main() {
       expect(updates().last['underneath'], 0.0);
       await tearDownView(tester);
     },
-    skip: skip || !PlatformVersion.shouldUseNativeGlass,
+    skip: skip,
   );
 
   testWidgets(
@@ -170,7 +170,7 @@ void main() {
       expect(updates().last['underneath'], 0.0);
       await tearDownView(tester);
     },
-    skip: skip || !PlatformVersion.shouldUseNativeGlass,
+    skip: skip,
   );
 
   testWidgets(
@@ -186,7 +186,7 @@ void main() {
       expect(controller.offset, greaterThan(100));
       await tearDownView(tester);
     },
-    skip: skip || !PlatformVersion.shouldUseNativeGlass,
+    skip: skip,
   );
 
   testWidgets(
@@ -217,7 +217,7 @@ void main() {
       expect(updates().single['style'], 'hard');
       await tearDownView(tester);
     },
-    skip: skip || !PlatformVersion.shouldUseNativeGlass,
+    skip: skip,
   );
 
   group('CNTabScaffold.bottomScrollEdgeEffect', () {
@@ -276,7 +276,7 @@ void main() {
         expect(updates().last['underneath'], 100.0);
         await tearDownView(tester);
       },
-      skip: skip || !PlatformVersion.shouldUseNativeGlass,
+      skip: skip,
     );
   });
 }

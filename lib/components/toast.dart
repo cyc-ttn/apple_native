@@ -1,12 +1,14 @@
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart' show Material, MaterialType;
+import 'package:flutter/widgets.dart';
 
+import '../utils/platform_guard.dart';
 import '../utils/theme_helper.dart';
-import '../utils/version_detector.dart';
+import 'icon.dart';
 import 'liquid_glass_container.dart';
+import 'progress_indicator.dart';
 import '../style/glass_effect.dart';
+import '../style/sf_symbol.dart';
 
 /// Position for the toast on screen.
 enum CNToastPosition {
@@ -50,13 +52,15 @@ enum CNToastStyle {
   info,
 }
 
-/// A native toast notification widget.
+/// A toast notification on native Liquid Glass.
 ///
 /// Toasts are lightweight, non-intrusive notifications that appear briefly
-/// and auto-dismiss. Unlike snackbars, they don't require user interaction
-/// and are typically positioned in the center or top of the screen.
+/// and auto-dismiss. They don't require user interaction and are typically
+/// positioned in the center or top of the screen.
 ///
-/// On iOS 26+, supports Liquid Glass effects for a native look.
+/// The toast's content is laid out in Flutter over a native
+/// [LiquidGlassContainer]. Throws [UnsupportedError] on any platform but
+/// iOS and macOS.
 ///
 /// ## Basic Usage
 ///
@@ -73,7 +77,7 @@ enum CNToastStyle {
 /// CNToast.show(
 ///   context: context,
 ///   message: 'Copied to clipboard',
-///   icon: Icon(CupertinoIcons.doc_on_clipboard_fill),
+///   icon: CNIcon(symbol: CNSymbol('doc.on.clipboard.fill')),
 /// );
 /// ```
 ///
@@ -122,6 +126,7 @@ class CNToast {
     Color? textColor,
     bool useGlassEffect = true,
   }) {
+    requireApplePlatform('CNToast');
     // Resolve the OverlayState eagerly from the caller's live context.
     // We store the OverlayState — not the BuildContext — on the queued
     // entry so a later `_showNext()` firing from a Timer can never
@@ -158,10 +163,9 @@ class CNToast {
     show(
       context: context,
       message: message,
-      icon: const Icon(
-        CupertinoIcons.checkmark_circle_fill,
-        color: CupertinoColors.systemGreen,
-        size: 24,
+      icon: const CNIcon(
+        symbol: CNSymbol('checkmark.circle.fill', size: 24),
+        color: Color(0xFF34C759),
       ),
       position: position,
       duration: duration,
@@ -181,10 +185,9 @@ class CNToast {
     show(
       context: context,
       message: message,
-      icon: const Icon(
-        CupertinoIcons.xmark_circle_fill,
-        color: CupertinoColors.systemRed,
-        size: 24,
+      icon: const CNIcon(
+        symbol: CNSymbol('xmark.circle.fill', size: 24),
+        color: Color(0xFFFF3B30),
       ),
       position: position,
       duration: duration,
@@ -204,10 +207,9 @@ class CNToast {
     show(
       context: context,
       message: message,
-      icon: const Icon(
-        CupertinoIcons.exclamationmark_triangle_fill,
-        color: CupertinoColors.systemOrange,
-        size: 24,
+      icon: const CNIcon(
+        symbol: CNSymbol('exclamationmark.triangle.fill', size: 24),
+        color: Color(0xFFFF9500),
       ),
       position: position,
       duration: duration,
@@ -227,10 +229,9 @@ class CNToast {
     show(
       context: context,
       message: message,
-      icon: const Icon(
-        CupertinoIcons.info_circle_fill,
-        color: CupertinoColors.systemBlue,
-        size: 24,
+      icon: const CNIcon(
+        symbol: CNSymbol('info.circle.fill', size: 24),
+        color: Color(0xFF007AFF),
       ),
       position: position,
       duration: duration,
@@ -246,22 +247,24 @@ class CNToast {
     CNToastPosition position = CNToastPosition.center,
     bool useGlassEffect = true,
   }) {
+    requireApplePlatform('CNToast');
     final handle = CNLoadingToastHandle._();
 
     final overlay = Overlay.of(context);
-    final shouldUseGlass =
-        PlatformVersion.supportsLiquidGlass && useGlassEffect;
 
     handle._overlayEntry = OverlayEntry(
       builder: (context) {
         return _ToastOverlay(
           message: message,
-          icon: const CupertinoActivityIndicator(),
+          icon: const CNProgressIndicator(
+            style: CNProgressStyle.spinner,
+            autoHideOnModal: false,
+          ),
           position: position,
           style: CNToastStyle.normal,
           backgroundColor: null,
           textColor: null,
-          useGlassEffect: shouldUseGlass,
+          useGlassEffect: useGlassEffect,
           onDismiss: () {},
           isLoading: true,
         );
@@ -296,8 +299,6 @@ class CNToast {
     }
 
     final overlay = entry.overlay;
-    final shouldUseGlass =
-        PlatformVersion.supportsLiquidGlass && entry.useGlassEffect;
 
     late OverlayEntry overlayEntry;
     overlayEntry = OverlayEntry(
@@ -309,7 +310,7 @@ class CNToast {
           style: entry.style,
           backgroundColor: entry.backgroundColor,
           textColor: entry.textColor,
-          useGlassEffect: shouldUseGlass,
+          useGlassEffect: entry.useGlassEffect,
           onDismiss: () {
             overlayEntry.remove();
             _showNext();
@@ -469,7 +470,9 @@ class _ToastOverlayState extends State<_ToastOverlay>
   Color _getTextColor(BuildContext context) {
     if (widget.textColor != null) return widget.textColor!;
 
-    return CupertinoColors.label.resolveFrom(context);
+    return ThemeHelper.isDark(context)
+        ? const Color(0xFFFFFFFF)
+        : const Color(0xFF000000);
   }
 
   @override
@@ -514,7 +517,7 @@ class _ToastOverlayState extends State<_ToastOverlay>
           borderRadius: BorderRadius.circular(100),
           boxShadow: [
             BoxShadow(
-              color: CupertinoColors.black.withValues(alpha: 0.15),
+              color: const Color(0x26000000),
               blurRadius: 16,
               offset: const Offset(0, 6),
             ),
@@ -550,16 +553,13 @@ class _ToastOverlayState extends State<_ToastOverlay>
       top: top,
       bottom: bottom,
       child: IgnorePointer(
-        // Fix B (Issue #46): a transparent Material wrap installs a proper
-        // `DefaultTextStyle` in this subtree, so under `MaterialApp` the
-        // toast `Text` no longer inherits `_errorTextStyle` (dim red
-        // monospace with yellow double-underline — Flutter's "no Material
-        // ancestor" visual warning). Nested INSIDE `Positioned` so the
-        // Positioned still sees the Overlay's `Stack` as its direct parent
-        // (a Material between them would break `Positioned`'s parent data).
-        // Under `CupertinoApp`, transparent Material paints nothing.
-        child: Material(
-          type: MaterialType.transparency,
+        // Fix B (Issue #46): a fresh `DefaultTextStyle` keeps the toast
+        // `Text` from inheriting the app's error text style (dim red
+        // monospace with a yellow double underline) when the overlay has no
+        // text style of its own. Nested INSIDE `Positioned` so the
+        // Positioned still sees the Overlay's `Stack` as its direct parent.
+        child: DefaultTextStyle(
+          style: const TextStyle(),
           child: Align(
             alignment: alignment,
             child: ScaleTransition(

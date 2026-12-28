@@ -1,12 +1,11 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../style/dialog_text_style.dart';
 import '../utils/dialog_text_style_encoder.dart';
 import '../utils/layout_direction.dart';
+import '../utils/platform_guard.dart';
 import '../utils/theme_helper.dart';
-import 'bottom_sheet.dart';
 
 /// Channel owned by `CNActionSheetManager` on the iOS and macOS sides. It
 /// carries no platform view — an action sheet is a modal presentation, so the
@@ -51,8 +50,7 @@ class CNActionSheetAction<T> {
   /// On iOS this maps to `UIAlertAction.Style.destructive`, which renders the
   /// label in the system destructive red. On macOS the menu item's label is
   /// drawn in the system red (anchored sheet), or the button sets
-  /// `NSButton.hasDestructiveAction` (alert sheet). On the Flutter fallback it
-  /// maps to `CupertinoActionSheetAction.isDestructiveAction`.
+  /// `NSButton.hasDestructiveAction` (alert sheet).
   ///
   /// Apple's Human Interface Guidelines place destructive choices at the top of
   /// the sheet. This API preserves the order you pass — reordering the list
@@ -71,9 +69,7 @@ class CNActionSheetAction<T> {
 /// On iOS this presents a real `UIAlertController` in
 /// `UIAlertController.Style.actionSheet`, so the sheet is the system control:
 /// system destructive red, the detached cancel row, VoiceOver, Dynamic Type,
-/// and — on iOS 26 — the Liquid Glass appearance, which the system applies with
-/// no opt-in. Because the appearance comes from the OS, the native path is used
-/// on every supported iOS version rather than being gated on iOS 26.
+/// and the Liquid Glass appearance, which the system applies with no opt-in.
 ///
 /// On macOS the sheet takes the form of the system control that does its job
 /// there:
@@ -88,9 +84,7 @@ class CNActionSheetAction<T> {
 ///   Escape. No button answers Return: an action sheet has no preferred
 ///   action.
 ///
-/// On every other platform the sheet falls back to a [CupertinoActionSheet]
-/// presented through [CNBottomSheet.showModalPopup], which keeps the geometry
-/// probe the package relies on to hide platform views behind modals.
+/// [show] throws [UnsupportedError] on any platform but iOS and macOS.
 ///
 /// ## Basic usage
 ///
@@ -115,13 +109,11 @@ class CNActionSheetAction<T> {
 ///
 /// ## Anchoring
 ///
-/// Starting in iOS 26 an action sheet anchors to the view it came from on
-/// iPhone as well as iPad, appearing directly over that view. Pass
-/// [anchorRect] — the global rect of the widget that triggered the sheet — to
-/// get that presentation and its transition. Omitting it is still valid: the
-/// system centres the sheet, and from iOS 26 gives it a cancel button. Below
-/// iOS 26 the centred sheet shows only the actions you passed, so supply a
-/// `cancelLabel` there.
+/// An action sheet anchors to the view it came from on iPhone as well as
+/// iPad, appearing directly over that view. Pass [anchorRect] — the global
+/// rect of the widget that triggered the sheet — to get that presentation and
+/// its transition. Omitting it is still valid: the system centres the sheet
+/// and gives it a cancel button.
 ///
 /// ```dart
 /// final box = _buttonKey.currentContext!.findRenderObject()! as RenderBox;
@@ -143,15 +135,12 @@ class CNActionSheet {
   /// outside, or when the selected action carries no value.
   ///
   /// [title] and [message] are the sheet's header. [cancelLabel] adds a
-  /// cancel-styled button. From iOS 26 the system supplies one of its own for a
-  /// centred sheet, so passing null is safe there; below iOS 26 UIKit adds
-  /// nothing, and a sheet with no cancel row can only be left by picking one of
-  /// its actions. Pass a [cancelLabel] unless forcing a choice is the point.
+  /// cancel-styled button. On iOS the system supplies one of its own for a
+  /// centred sheet, so passing null is safe there.
   ///
   /// A call with no [cancelLabel] and no enabled action would present a sheet
-  /// with nothing to press — below iOS 26 one that cannot be dismissed at all
-  /// — so it asserts in debug and resolves to null without presenting
-  /// anything in release.
+  /// with nothing to press, so it asserts in debug and resolves to null
+  /// without presenting anything in release.
   ///
   /// Apple's Human Interface Guidelines recommend at most four buttons
   /// including cancel. Longer lists work, but scroll.
@@ -187,6 +176,7 @@ class CNActionSheet {
     CNDialogTextStyle? actionStyle,
     TextDirection? textDirection,
   }) {
+    requireApplePlatform('CNActionSheet');
     assert(
       cancelLabel != null || actions.any((a) => a.enabled),
       'CNActionSheet.show needs a cancelLabel or at least one enabled action: '
@@ -195,33 +185,11 @@ class CNActionSheet {
     // `actions` is often built from a collection that can come out empty, and
     // `enabled` is often computed per action from one flag that can be false
     // for all of them. With no cancel button either, the native sheet has no
-    // button that answers a tap and, below iOS 26, no dismissal path, so none
-    // of the paths that complete the call can run and the caller's await hangs
-    // for the life of the process. Answer it here instead of presenting a
-    // modal there is no way out of.
+    // button that answers a tap, so the caller's await could hang for the
+    // life of the process. Answer it here instead of presenting a modal with
+    // nothing to press.
     if (cancelLabel == null && !actions.any((a) => a.enabled)) {
       return Future<T?>.value(null);
-    }
-
-    if (defaultTargetPlatform != TargetPlatform.iOS &&
-        defaultTargetPlatform != TargetPlatform.macOS) {
-      return _showFallback<T>(
-        context: context,
-        actions: actions,
-        title: title,
-        message: message,
-        cancelLabel: cancelLabel,
-        titleStyle: (titleStyle ?? const CNDialogTextStyle()).toTextStyle(
-          fontFamily,
-        ),
-        messageStyle: (messageStyle ?? const CNDialogTextStyle()).toTextStyle(
-          fontFamily,
-        ),
-        actionStyle: (actionStyle ?? const CNDialogTextStyle()).toTextStyle(
-          fontFamily,
-        ),
-        textDirection: textDirection ?? Directionality.maybeOf(context),
-      );
     }
 
     return _showNative<T>(
@@ -272,7 +240,7 @@ class CNActionSheet {
     } on PlatformException catch (e) {
       if (throwOnFailure) rethrow;
       debugPrint(
-        '⚠️ [cupertino_native_better] CNActionSheet failed: ${e.code} '
+        '⚠️ [apple_native] CNActionSheet failed: ${e.code} '
         '${e.message ?? ''}',
       );
       return null;
@@ -282,55 +250,6 @@ class CNActionSheet {
       // dismissal rather than throwing into the caller's await.
       return null;
     }
-  }
-
-  static Future<T?> _showFallback<T>({
-    required BuildContext context,
-    required List<CNActionSheetAction<T>> actions,
-    required String? title,
-    required String? message,
-    required String? cancelLabel,
-    TextStyle? titleStyle,
-    TextStyle? messageStyle,
-    TextStyle? actionStyle,
-    TextDirection? textDirection,
-  }) {
-    Widget label(String text, bool destructive) => Text(
-      text,
-      style: destructive ? dialogStyleWithoutColor(actionStyle) : actionStyle,
-    );
-    return CNBottomSheet.showModalPopup<T>(
-      context: context,
-      builder: (popupContext) {
-        final sheet = CupertinoActionSheet(
-          title: title == null ? null : Text(title, style: titleStyle),
-          message: message == null ? null : Text(message, style: messageStyle),
-          actions: [
-            for (final action in actions)
-              CupertinoActionSheetAction(
-                isDestructiveAction: action.isDestructive,
-                onPressed: action.enabled
-                    ? () => Navigator.of(popupContext).pop(action.value)
-                    : () {},
-                child: Opacity(
-                  opacity: action.enabled ? 1.0 : 0.4,
-                  child: label(action.label, action.isDestructive),
-                ),
-              ),
-          ],
-          cancelButton: cancelLabel == null
-              ? null
-              : CupertinoActionSheetAction(
-                  isDefaultAction: true,
-                  onPressed: () => Navigator.of(popupContext).pop(),
-                  child: label(cancelLabel, false),
-                ),
-        );
-        return textDirection == null
-            ? sheet
-            : Directionality(textDirection: textDirection, child: sheet);
-      },
-    );
   }
 }
 

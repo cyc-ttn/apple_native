@@ -1,6 +1,6 @@
 import 'dart:io' show Platform;
 
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -22,8 +22,12 @@ class _HostState extends State<_Host> {
 
   @override
   Widget build(BuildContext context) => CupertinoApp(
-    theme: CupertinoThemeData(brightness: brightness),
-    home: Center(child: widget.icon),
+    home: Builder(
+      builder: (context) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(platformBrightness: brightness),
+        child: Center(child: widget.icon),
+      ),
+    ),
   );
 }
 
@@ -104,7 +108,7 @@ void main() {
 
   group('CNIcon without a colour', () {
     testWidgets(
-      'is created in the theme label colour',
+      'is created in the label colour of the platform brightness',
       (tester) async {
         await pumpHost(
           tester,
@@ -117,7 +121,7 @@ void main() {
       skip: !(Platform.isMacOS || Platform.isIOS),
     );
 
-    testWidgets('follows a runtime theme change', (tester) async {
+    testWidgets('follows a runtime brightness change', (tester) async {
       final host = await pumpHost(
         tester,
         const CNIcon(symbol: CNSymbol('heart')),
@@ -153,7 +157,7 @@ void main() {
   });
 
   testWidgets(
-    'a given colour wins over the theme',
+    'a given colour wins over the brightness default',
     (tester) async {
       final host = await pumpHost(
         tester,

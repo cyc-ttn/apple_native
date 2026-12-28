@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
-import 'package:flutter/cupertino.dart';
+import 'package:flutter/widgets.dart';
 
+import '../utils/platform_guard.dart';
+import '../utils/theme_helper.dart';
 import 'foldable.dart';
 import 'scroll_edge_effect.dart';
 import 'tab_bar.dart';
@@ -46,8 +48,8 @@ enum CNTabPlacement {
 /// item clear of the bar.
 ///
 /// With [bottomScrollEdgeEffect], content scrolling under the bottom bar gets
-/// the iOS 26 scroll edge effect ([CNScrollEdgeEffect]), as under a system
-/// tab bar.
+/// the system scroll edge effect ([CNScrollEdgeEffect]), as under a system
+/// tab bar. Throws [UnsupportedError] on any platform but iOS and macOS.
 class CNTabScaffold extends StatefulWidget {
   /// Creates an adaptive tab scaffold.
   const CNTabScaffold({
@@ -80,7 +82,8 @@ class CNTabScaffold extends StatefulWidget {
   /// Colour of the selected tab.
   final Color? tint;
 
-  /// Background behind [body]. Defaults to the system background.
+  /// Background behind [body]. Defaults to the system background: white,
+  /// or black in dark mode.
   final Color? backgroundColor;
 
   /// Show a sidebar instead of the bottom bar on screens at least
@@ -99,7 +102,7 @@ class CNTabScaffold extends StatefulWidget {
   /// [items], [currentIndex], [onTap] and [tint].
   final WidgetBuilder? tabBarBuilder;
 
-  /// iOS 26: put the system scroll edge effect ([CNScrollEdgeEffect]) behind
+  /// Puts the system scroll edge effect ([CNScrollEdgeEffect]) behind
   /// the bottom bar, over the content that scrolls under it, as under a
   /// system tab bar. It follows the body's main vertical scroll view (the
   /// first one under [body]): it shows while that view's content is under
@@ -173,6 +176,7 @@ class _CNTabScaffoldState extends State<CNTabScaffold> {
 
   @override
   Widget build(BuildContext context) {
+    requireApplePlatform('CNTabScaffold');
     final items = widget.items;
     final currentIndex = widget.currentIndex;
     final onTap = widget.onTap;
@@ -251,11 +255,15 @@ class _CNTabScaffoldState extends State<CNTabScaffold> {
     }
 
     final edgeEffect =
-        widget.bottomScrollEdgeEffect && resolved == CNTabPlacement.bottom;
+        widget.bottomScrollEdgeEffect &&
+        resolved == CNTabPlacement.bottom &&
+        CNScrollEdgeEffect.isSupported;
     return ColoredBox(
       color:
           widget.backgroundColor ??
-          CupertinoColors.systemBackground.resolveFrom(context),
+          (ThemeHelper.isDark(context)
+              ? const Color(0xFF000000)
+              : const Color(0xFFFFFFFF)),
       child: Stack(
         children: <Widget>[
           // Same type at the same index in every placement, so the body keeps

@@ -1,19 +1,20 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../channel/params.dart';
 import '../style/sf_symbol.dart';
 import '../style/symbol_effect.dart';
 import '../utils/icon_renderer.dart';
 import '../utils/theme_helper.dart';
+import '../utils/platform_guard.dart';
 import '../utils/platform_view_guard.dart';
-import '../utils/version_detector.dart';
 
 /// A platform-rendered SF Symbol icon, custom image asset, or IconData.
 ///
 /// Renders an `SFSymbol` on iOS/macOS using native APIs for best fidelity,
-/// displays a custom image asset, or renders IconData.
+/// displays a custom image asset, or renders IconData. Throws
+/// [UnsupportedError] on any platform but iOS and macOS.
 ///
 /// SF Symbols can animate with Apple's symbol effects: [effect] runs while it
 /// is set, [triggeredEffect] plays once each time [effectTrigger] changes, and
@@ -48,7 +49,7 @@ class CNIcon extends StatefulWidget {
   /// If provided, this takes precedence over [symbol] and [customIcon].
   final CNImageAsset? imageAsset;
 
-  /// Optional custom icon from CupertinoIcons, Icons, or any IconData.
+  /// Optional custom icon from any [IconData].
   /// If provided, this takes precedence over [symbol] but not [imageAsset].
   final IconData? customIcon;
 
@@ -57,8 +58,8 @@ class CNIcon extends StatefulWidget {
 
   /// Overrides the symbol's color for monochrome/hierarchical modes.
   ///
-  /// Without one, a monochrome icon takes the theme's label color: black in
-  /// a light theme, white in a dark one.
+  /// Without one, a monochrome icon takes the label color: black in light
+  /// mode, white in dark mode.
   final Color? color;
 
   /// Overrides the rendering mode.
@@ -77,9 +78,8 @@ class CNIcon extends StatefulWidget {
   /// Switching between [CNSymbolEffect.drawOff] and [CNSymbolEffect.drawOn]
   /// draws the symbol out and back in.
   ///
-  /// Applies to SF Symbols on iOS 17+ and macOS 14+; each effect's own
-  /// minimum is listed on [CNSymbolEffectType]. Elsewhere the icon stays
-  /// still.
+  /// Applies to SF Symbols; an effect that needs a later system than the
+  /// running one, as listed on [CNSymbolEffectType], leaves the icon still.
   final CNSymbolEffect? effect;
 
   /// The effect played once each time [effectTrigger] changes. Defaults to
@@ -97,7 +97,7 @@ class CNIcon extends StatefulWidget {
   /// How the icon animates to a new symbol when [CNSymbol.name] changes.
   ///
   /// Null (the default) swaps the symbol without animation. Applies to SF
-  /// Symbols on iOS 17+ and macOS 14+.
+  /// Symbols.
   final CNSymbolReplaceTransition? replaceTransition;
 
   @override
@@ -131,7 +131,7 @@ class _CNIconState extends State<CNIcon> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _syncBrightnessIfNeeded();
-    // The default colour and dynamic colours resolve against the theme.
+    // The default colour follows light and dark mode.
     _syncPropsToNativeIfNeeded();
   }
 
@@ -156,19 +156,11 @@ class _CNIconState extends State<CNIcon> {
 
   @override
   Widget build(BuildContext context) {
-    final shouldUseNative = PlatformVersion.supportsSFSymbols;
-
-    if (!shouldUseNative) {
-      return _buildFlutterIcon(context);
-    }
+    requireApplePlatform('CNIcon');
 
     if (!PlatformViewGuard.isReady) {
       PlatformViewGuard.ensureScheduled();
-      if (widget.customIcon != null && widget.imageAsset == null) {
-        return _buildFlutterIcon(context);
-      }
-      // Leave the slot empty: `_buildFlutterIcon`'s circle placeholder shows
-      // as a black dot for the guard's debug-only 500 ms on iOS < 26.
+      // Leave the slot empty until platform views may be created.
       final size =
           widget.size ?? widget.imageAsset?.size ?? widget.symbol?.size ?? 24.0;
       return SizedBox(width: size, height: widget.height ?? size);
@@ -373,12 +365,12 @@ class _CNIconState extends State<CNIcon> {
     _lastColor = _withDefaultColor(_lastColor, _lastMode);
   }
 
-  /// Without a colour the native view draws the icon black, which a dark
-  /// theme hides; use the theme's label colour, as a native button does.
+  /// Without a colour the native view draws the icon black, which dark
+  /// mode hides; use the label colour, as a native button does.
   int? _withDefaultColor(int? argb, String? mode) =>
       argb ??
       (mode == null || mode == CNSymbolRenderingMode.monochrome.name
-          ? resolveColorToArgb(CupertinoColors.label, context)
+          ? (_isDark ? 0xFFFFFFFF : 0xFF000000)
           : null);
 
   Future<void> _syncPropsToNativeIfNeeded() async {
@@ -543,43 +535,5 @@ class _CNIconState extends State<CNIcon> {
       await channel.invokeMethod('setBrightness', {'isDark': isDark});
       _lastIsDark = isDark;
     }
-  }
-
-  Widget _buildFlutterIcon(BuildContext context) {
-    // For fallback, use Flutter Icon widget
-    Widget? iconWidget;
-
-    if (widget.imageAsset != null) {
-      // For image assets in fallback, use a placeholder
-      iconWidget = Icon(
-        CupertinoIcons.circle_fill,
-        size: widget.imageAsset!.size,
-        color: widget.imageAsset!.color ?? widget.color,
-      );
-    } else if (widget.customIcon != null) {
-      iconWidget = Icon(
-        widget.customIcon,
-        size: widget.size ?? widget.symbol?.size ?? 24.0,
-        color: widget.color,
-      );
-    } else if (widget.symbol != null) {
-      // For SF Symbols, use a placeholder Cupertino icon
-      iconWidget = Icon(
-        CupertinoIcons.circle_fill,
-        size: widget.size ?? widget.symbol!.size,
-        color: widget.color ?? widget.symbol?.color,
-      );
-    } else {
-      // Fallback to a generic icon
-      iconWidget = Icon(
-        CupertinoIcons.circle_fill,
-        size: widget.size ?? 24.0,
-        color: widget.color,
-      );
-    }
-
-    final h = widget.height ?? widget.size ?? 24.0;
-    final w = widget.size ?? 24.0;
-    return SizedBox(width: w, height: h, child: iconWidget);
   }
 }

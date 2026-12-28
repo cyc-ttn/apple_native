@@ -1,6 +1,4 @@
-import 'dart:async';
-
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -83,7 +81,7 @@ void main() {
     });
   });
 
-  group('CNActionSheet.show follows the app theme', () {
+  group('CNActionSheet.show follows a brightness override', () {
     Future<Object?> sentIsDark(
       WidgetTester tester, {
       Brightness? theme,
@@ -108,7 +106,7 @@ void main() {
       return (received!.arguments as Map)['isDark'];
     }
 
-    testWidgets('light theme on a dark system sends false', (tester) async {
+    testWidgets('light override on a dark system sends false', (tester) async {
       expect(
         await sentIsDark(
           tester,
@@ -119,13 +117,11 @@ void main() {
       );
     });
 
-    testWidgets('dark theme on a light system sends true', (tester) async {
+    testWidgets('dark override on a light system sends true', (tester) async {
       expect(await sentIsDark(tester, theme: Brightness.dark), true);
     });
 
-    testWidgets('no theme brightness leaves the style to the system', (
-      tester,
-    ) async {
+    testWidgets('no override leaves the style to the system', (tester) async {
       expect(await sentIsDark(tester, system: Brightness.dark), isNull);
     });
   });
@@ -290,8 +286,8 @@ void main() {
     });
   });
 
-  group('CNActionSheet.show on non-iOS', () {
-    testWidgets('does not call the channel and shows the fallback', (
+  group('CNActionSheet.show off iOS and macOS', () {
+    testWidgets('throws UnsupportedError and does not call the channel', (
       tester,
     ) async {
       final calls = <MethodCall>[];
@@ -302,95 +298,16 @@ void main() {
 
       await _withPlatform(TargetPlatform.android, () async {
         final context = await _pumpContext(tester);
-        // The fallback pushes a Flutter route, so the future only completes
-        // once that route is popped -- do not await it here.
-        unawaited(
-          CNActionSheet.show<String>(
+        await expectLater(
+          () => CNActionSheet.show<String>(
             context: context,
             actions: const [
               CNActionSheetAction<String>(label: 'First', value: 'first'),
             ],
           ),
+          throwsUnsupportedError,
         );
-        await tester.pumpAndSettle();
-
         expect(calls, isEmpty);
-        expect(find.text('First'), findsOneWidget);
-      });
-    });
-
-    testWidgets('fallback resolves to the tapped action', (tester) async {
-      mockChannel((call) async => null);
-
-      await _withPlatform(TargetPlatform.android, () async {
-        final context = await _pumpContext(tester);
-        final future = CNActionSheet.show<String>(
-          context: context,
-          cancelLabel: 'Cancel',
-          actions: const [
-            CNActionSheetAction<String>(label: 'First', value: 'first'),
-            CNActionSheetAction<String>(label: 'Second', value: 'second'),
-          ],
-        );
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('Second'));
-        await tester.pumpAndSettle();
-
-        expect(await future, 'second');
-      });
-    });
-
-    testWidgets('fallback ignores a disabled action', (tester) async {
-      mockChannel((call) async => null);
-
-      await _withPlatform(TargetPlatform.android, () async {
-        final context = await _pumpContext(tester);
-        final future = CNActionSheet.show<String>(
-          context: context,
-          cancelLabel: 'Cancel',
-          actions: const [
-            CNActionSheetAction<String>(label: 'On', value: 'on'),
-            CNActionSheetAction<String>(
-              label: 'Off',
-              value: 'off',
-              enabled: false,
-            ),
-          ],
-        );
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('Off'));
-        await tester.pumpAndSettle();
-
-        // Still up: a disabled row must not resolve the call.
-        expect(find.text('On'), findsOneWidget);
-
-        await tester.tap(find.text('On'));
-        await tester.pumpAndSettle();
-
-        expect(await future, 'on');
-      });
-    });
-
-    testWidgets('fallback cancel resolves to null', (tester) async {
-      mockChannel((call) async => null);
-
-      await _withPlatform(TargetPlatform.android, () async {
-        final context = await _pumpContext(tester);
-        final future = CNActionSheet.show<String>(
-          context: context,
-          cancelLabel: 'Cancel',
-          actions: const [
-            CNActionSheetAction<String>(label: 'First', value: 'first'),
-          ],
-        );
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('Cancel'));
-        await tester.pumpAndSettle();
-
-        expect(await future, isNull);
       });
     });
   });
@@ -460,7 +377,9 @@ void main() {
       });
     });
 
-    testWidgets('no theme brightness sends no isDark (#118)', (tester) async {
+    testWidgets('no brightness override sends no isDark (#118)', (
+      tester,
+    ) async {
       MethodCall? received;
       mockChannel((call) async {
         received = call;
@@ -503,7 +422,8 @@ Future<void> _withPlatform(
 }
 
 /// Pumps a minimal Cupertino app and returns a [BuildContext] below a
-/// [Navigator], which the fallback path needs to push its route.
+/// [Navigator]. A [brightness] overrides `MediaQueryData.platformBrightness`
+/// above that context.
 Future<BuildContext> _pumpContext(
   WidgetTester tester, {
   Brightness? brightness,
@@ -511,12 +431,16 @@ Future<BuildContext> _pumpContext(
   late BuildContext captured;
   await tester.pumpWidget(
     CupertinoApp(
-      theme: CupertinoThemeData(brightness: brightness),
       home: Builder(
-        builder: (context) {
-          captured = context;
-          return const CupertinoPageScaffold(child: SizedBox.shrink());
-        },
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(platformBrightness: brightness),
+          child: Builder(
+            builder: (context) {
+              captured = context;
+              return const CupertinoPageScaffold(child: SizedBox.shrink());
+            },
+          ),
+        ),
       ),
     ),
   );

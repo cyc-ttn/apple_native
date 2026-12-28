@@ -1,7 +1,6 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show Material, Slider;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -128,12 +127,11 @@ void main() {
           'value': 0.5,
           'enabled': true,
           'isDark': false,
-          'style': {'trackTint': 0xFF0000FF},
+          'style': <Object?, Object?>{},
           'step': 0.1,
         });
         debugDefaultTargetPlatformOverride = null;
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
     );
 
     testWidgets(
@@ -160,7 +158,6 @@ void main() {
         expect(params.containsKey('tickValues'), isFalse);
         debugDefaultTargetPlatformOverride = null;
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
     );
 
     testWidgets(
@@ -176,7 +173,6 @@ void main() {
         expect(created.single.containsKey('sliderStyle'), isFalse);
         debugDefaultTargetPlatformOverride = null;
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
     );
 
     testWidgets(
@@ -244,77 +240,20 @@ void main() {
         expect(sent.last.arguments, <String, Object>{});
         debugDefaultTargetPlatformOverride = null;
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
     );
   });
 
-  group('CNSlider tick fallback', () {
-    Future<Slider> fallback(WidgetTester tester, CNSlider slider) async {
-      await tester.pumpWidget(_MaterialHost(child: Center(child: slider)));
-      return tester.widget<Slider>(find.byType(Slider));
-    }
-
-    testWidgets('evenly spaced ticks become divisions', (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      var slider = await fallback(
-        tester,
-        CNSlider(value: 50, max: 100, numberOfTicks: 5, onChanged: (_) {}),
-      );
-      expect(slider.divisions, 4);
-
-      slider = await fallback(
-        tester,
-        CNSlider(
-          value: 50,
-          max: 100,
-          tickValues: const [100, 0, 50],
-          onChanged: (_) {},
-        ),
-      );
-      expect(slider.divisions, 2);
-
-      slider = await fallback(
-        tester,
-        CNSlider(
-          value: 50,
-          max: 100,
-          numberOfTicks: 5,
-          allowsTickValuesOnly: false,
-          onChanged: (_) {},
-        ),
-      );
-      expect(slider.divisions, isNull, reason: 'no snapping, no divisions');
-      debugDefaultTargetPlatformOverride = null;
-    });
-
-    testWidgets('uneven tick values snap in onChanged', (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      final values = <double>[];
-      final slider = await fallback(
-        tester,
-        CNSlider(
-          value: 0,
-          max: 100,
-          tickValues: const [0, 10, 25, 50, 100],
-          onChanged: values.add,
-        ),
-      );
-      expect(slider.divisions, isNull);
-      slider.onChanged!(30);
-      slider.onChanged!(80);
-      expect(values, [25, 100]);
-      debugDefaultTargetPlatformOverride = null;
-    });
+  testWidgets('CNSlider throws UnsupportedError off iOS and macOS', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: CNSlider(value: 0.5, onChanged: (_) {}),
+      ),
+    );
+    expect(tester.takeException(), isUnsupportedError);
+    debugDefaultTargetPlatformOverride = null;
   });
-}
-
-/// Hosts a Material [Slider] fallback without a full MaterialApp.
-class _MaterialHost extends StatelessWidget {
-  const _MaterialHost({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) =>
-      CupertinoApp(home: Material(child: child));
 }

@@ -1,158 +1,85 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
-import 'package:flutter/cupertino.dart';
+import 'package:apple_native/apple_native.dart';
+import 'package:flutter/widgets.dart';
 
-/// Demo for `CNSearchScaffold`: three tabs and a search tab.
-///
-/// iOS 26+: a native tab bar with the Liquid Glass search tab. macOS: the
-/// tabs are a segmented control in the middle of the window toolbar and the
-/// search tab is the toolbar's search field. Typing filters the fruit list
-/// on the search tab.
-class SearchScaffoldDemoPage extends StatefulWidget {
-  const SearchScaffoldDemoPage({super.key, this.autoScenario});
+import '../demo_page.dart';
 
-  /// `search`: types "an" into the search through its controller once the
-  /// page is up, which selects the search tab. `tab1`: opens on the second
-  /// tab.
-  final String? autoScenario;
+/// Demo of [CNSearchScaffold], which lays out everything under the title
+/// row: a native tab bar with a search tab on iOS, tabs and a search
+/// field in the window toolbar on macOS.
+class SearchScaffoldDemo extends StatefulWidget {
+  /// Creates the demo.
+  const SearchScaffoldDemo({super.key});
 
+  /// Creates the demo's state.
   @override
-  State<SearchScaffoldDemoPage> createState() => _SearchScaffoldDemoPageState();
+  State<SearchScaffoldDemo> createState() => _SearchScaffoldDemoState();
 }
 
-const List<String> _fruits = <String>[
-  'Apple',
-  'Apricot',
-  'Banana',
-  'Blueberry',
-  'Cherry',
-  'Grape',
-  'Mango',
-  'Orange',
-  'Peach',
-  'Pear',
-];
-
-class _SearchScaffoldDemoPageState extends State<SearchScaffoldDemoPage> {
-  final CNTabBarSearchController _search = CNTabBarSearchController();
+/// Holds the selected tab and what the search reported.
+class _SearchScaffoldDemoState extends State<SearchScaffoldDemo> {
+  /// The selected tab.
   int _index = 0;
+
+  /// Whether the tabs are tinted (iOS; macOS toolbars keep the accent).
+  bool _tinted = false;
+
+  /// The search text last reported.
   String _query = '';
+
+  /// The search text last submitted.
+  String _submitted = '';
+
+  /// Whether the search is active.
   bool _active = false;
 
-  @override
-  void initState() {
-    super.initState();
-    if (widget.autoScenario == 'tab1') _index = 1;
-    if (widget.autoScenario == 'search') {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        await Future<void>.delayed(const Duration(milliseconds: 900));
-        if (!mounted) return;
-        setState(() => _index = 3);
-        _search.text = 'an';
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
-  }
-
-  Widget _page(String title, String body, IconData icon) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 48, color: CupertinoColors.systemGrey),
-        const SizedBox(height: 12),
-        Text(title, style: const TextStyle(fontSize: 22)),
-        const SizedBox(height: 6),
-        Text(
-          body,
-          style: TextStyle(
-            color: CupertinoColors.secondaryLabel.resolveFrom(context),
+  /// Builds the content of a tab: what the scaffold reported so far.
+  Widget _buildTab(String name) {
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          Text('$name tab, currentIndex: $_index'),
+          Text('search active: $_active'),
+          Text('onSearchChanged: "$_query"'),
+          Text('onSearchSubmit: "$_submitted"'),
+          const DemoLabel('Tinted (iOS)'),
+          CNSwitch(
+            value: _tinted,
+            onChanged: (value) => setState(() => _tinted = value),
           ),
-        ),
-      ],
-    ),
-  );
-
-  Widget _results() {
-    final matches = _fruits
-        .where((f) => f.toLowerCase().contains(_query.toLowerCase()))
-        .toList();
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        Text(
-          _query.isEmpty
-              ? 'Type to search${_active ? ' (searching)' : ''}'
-              : '${matches.length} results for "$_query"',
-          style: TextStyle(
-            color: CupertinoColors.secondaryLabel.resolveFrom(context),
-          ),
-        ),
-        const SizedBox(height: 8),
-        for (final fruit in matches)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(fruit, style: const TextStyle(fontSize: 17)),
-          ),
-      ],
+        ],
+      ),
     );
   }
 
+  /// Builds the page.
   @override
   Widget build(BuildContext context) {
-    return CupertinoPageScaffold(
-      navigationBar: const CupertinoNavigationBar(
-        middle: Text('Search Scaffold'),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: CNSearchScaffold(
-          items: const [
-            CNSearchScaffoldItem(
-              label: 'Home',
-              icon: CNSymbol('house'),
-              activeIcon: CNSymbol('house.fill'),
-            ),
-            CNSearchScaffoldItem(
-              label: 'Library',
-              icon: CNSymbol('books.vertical'),
-            ),
-            CNSearchScaffoldItem(
-              label: 'Settings',
-              icon: CNSymbol('gearshape'),
-            ),
-            CNSearchScaffoldItem(
-              label: 'Search',
-              icon: CNSymbol('magnifyingglass'),
-              isSearchTab: true,
-            ),
-          ],
-          currentIndex: _index,
-          onTap: (i) {
-            debugPrint('CNB_RESULT tab $i');
-            setState(() => _index = i);
-          },
-          searchPlaceholder: 'Search fruit',
-          searchController: _search,
-          onSearchChanged: (text) {
-            debugPrint('CNB_RESULT search "$text"');
-            setState(() => _query = text);
-          },
-          onSearchSubmit: (text) => debugPrint('CNB_RESULT submit "$text"'),
-          onSearchActiveChanged: (active) {
-            debugPrint('CNB_RESULT search active $active');
-            setState(() => _active = active);
-          },
-          children: [
-            _page('Home', 'The first tab', CupertinoIcons.house),
-            _page('Library', 'The second tab', CupertinoIcons.book),
-            _page('Settings', 'The third tab', CupertinoIcons.settings),
-            _results(),
-          ],
-        ),
+    return DemoPage(
+      title: 'CNSearchScaffold',
+      body: CNSearchScaffold(
+        items: const [
+          CNSearchScaffoldItem(label: 'Home', icon: CNSymbol('house')),
+          CNSearchScaffoldItem(
+            label: 'Browse',
+            icon: CNSymbol('square.grid.2x2'),
+          ),
+          CNSearchScaffoldItem(
+            label: 'Search',
+            icon: CNSymbol('magnifyingglass'),
+            isSearchTab: true,
+          ),
+        ],
+        currentIndex: _index,
+        onTap: (index) => setState(() => _index = index),
+        tint: _tinted ? demoAccent : null,
+        searchPlaceholder: 'Search fruit',
+        onSearchChanged: (query) => setState(() => _query = query),
+        onSearchSubmit: (query) => setState(() => _submitted = query),
+        onSearchActiveChanged: (active) => setState(() => _active = active),
+        children: [_buildTab('Home'), _buildTab('Browse'), _buildTab('Search')],
       ),
     );
   }

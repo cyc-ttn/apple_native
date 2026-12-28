@@ -1,13 +1,12 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import '../channel/params.dart';
-import '../utils/version_detector.dart';
 import '../utils/theme_helper.dart';
 import '../utils/modal_hide_mixin.dart';
 import '../utils/optional_method_call.dart';
+import '../utils/platform_guard.dart';
 
 /// Controller for a [CNSlider] allowing imperative changes to the native
 /// NSSlider/UISlider instance.
@@ -53,27 +52,25 @@ enum CNSliderStyle {
   standard,
 
   /// No thumb: a thicker track that fills up to the value, as in media
-  /// players (`UISlider.Style.thumbless`, iOS 26+). `NSSlider` has no such
-  /// style, so macOS keeps the thumb, as do the Flutter fallbacks.
+  /// players (`UISlider.Style.thumbless`). `NSSlider` has no such style,
+  /// so macOS keeps the thumb.
   thumbless,
 }
 
-/// A Cupertino-native slider rendered by the host platform.
+/// The system slider, rendered by the host platform.
 ///
-/// On iOS 26+ and on every macOS this embeds a `UISlider` / `NSSlider`
-/// through a platform view. Below iOS 26 it is a [CupertinoSlider], and on
-/// other platforms Flutter's [Slider].
+/// Embeds a `UISlider` / `NSSlider` through a platform view. Throws
+/// [UnsupportedError] on any platform but iOS and macOS.
 ///
-/// The track can show tick marks ([numberOfTicks] or [tickValues]) and snap
-/// to them ([allowsTickValuesOnly]) on iOS 26+ and on macOS, and fill from a
-/// [neutralValue] on iOS 26+ and macOS 26+; iOS 26+ also has a
-/// [CNSliderStyle.thumbless] [style].
+/// The track can show tick marks ([numberOfTicks] or [tickValues]), snap
+/// to them ([allowsTickValuesOnly]) and fill from a [neutralValue]; iOS
+/// also has a [CNSliderStyle.thumbless] [style].
 ///
 /// On macOS the track takes [color] / [trackColor]; `NSSlider` has no thumb
 /// colour and no colour for the unfilled track, so [thumbColor] and
 /// [trackBackgroundColor] apply on iOS only.
 class CNSlider extends StatefulWidget {
-  /// Creates a Cupertino-native slider.
+  /// Creates a native slider.
   const CNSlider({
     super.key,
     required this.value,
@@ -126,7 +123,7 @@ class CNSlider extends StatefulWidget {
   final ValueChanged<double> onChanged;
 
   /// Called when the user starts changing the value, with the value before
-  /// the change, as `Slider.onChangeStart` does.
+  /// the change.
   final ValueChanged<double>? onChangeStart;
 
   /// Called when the user stops changing the value, with the final value.
@@ -134,13 +131,13 @@ class CNSlider extends StatefulWidget {
   final ValueChanged<double>? onChangeEnd;
 
   /// Whether a tap on the track moves the value to the tapped point, as a
-  /// media scrubber does (iOS 26+).
+  /// media scrubber does (iOS).
   ///
   /// `UISlider` only follows a drag, which leaves a
   /// [CNSliderStyle.thumbless] slider without a way to pick a point. With
   /// this on, a tap sets the value (snapped to [step]) and calls
   /// [onChangeStart], [onChanged] and [onChangeEnd]. An `NSSlider` on macOS
-  /// and the Flutter fallbacks move to the clicked or tapped point already.
+  /// moves to the clicked point already.
   final bool seekOnTap;
 
   /// Optional controller to imperatively interact with the native view.
@@ -149,7 +146,8 @@ class CNSlider extends StatefulWidget {
   /// Visual height of the embedded platform view.
   final double height;
 
-  /// General accent/tint color for the control.
+  /// General accent/tint color for the control. Null keeps the system
+  /// accent.
   final Color? color;
 
   /// Explicit thumb color; if null, uses the native default.
@@ -169,8 +167,7 @@ class CNSlider extends StatefulWidget {
   /// iOS hybrid-composition z-order bleed (Issue #53) where the host-page
   /// PlatformView's pixels leak through a sheet that also contains a
   /// PlatformView (CN-widget). Requires `CNTabBarRouteObserver()` to be
-  /// registered in the app's `navigatorObservers`. No effect on non-iOS or
-  /// iOS < 26 (Flutter fallback path).
+  /// registered in the app's `navigatorObservers`. No effect on macOS.
   final bool autoHideOnModal;
 
   /// What VoiceOver reads for the slider.
@@ -181,26 +178,21 @@ class CNSlider extends StatefulWidget {
   final String? semanticLabel;
 
   /// How the slider draws its track and thumb. [CNSliderStyle.thumbless]
-  /// needs iOS 26+; elsewhere the slider keeps its thumb.
+  /// is iOS only; on macOS the slider keeps its thumb.
   final CNSliderStyle style;
 
   /// Draws this many evenly spaced tick marks along the track, the first at
   /// [min] and the last at [max] (`UISlider.TrackConfiguration
-  /// (numberOfTicks:)` on iOS 26+, `NSSlider` tick marks on macOS).
+  /// (numberOfTicks:)` on iOS, `NSSlider` tick marks on macOS).
   ///
-  /// Below iOS 26 nothing is drawn, but with [allowsTickValuesOnly] the
-  /// Flutter fallback snaps to the same values (`divisions`). UIKit draws no
-  /// tick marks on a [CNSliderStyle.thumbless] slider.
+  /// UIKit draws no tick marks on a [CNSliderStyle.thumbless] slider.
   final int? numberOfTicks;
 
   /// Draws tick marks at these values, which need not be evenly spaced.
   /// Use this or [numberOfTicks], not both.
   ///
   /// On macOS, values evenly spaced from [min] to [max] are `NSSlider` tick
-  /// marks; other values are drawn by the SwiftUI slider on macOS 26+, and
-  /// below macOS 26 only snapped to. Below iOS 26 nothing is drawn, but with
-  /// [allowsTickValuesOnly] the Flutter fallback snaps to the nearest of
-  /// these values.
+  /// marks; other values are drawn by the SwiftUI slider.
   final List<double>? tickValues;
 
   /// Whether the slider only settles on tick values. Like UIKit, defaults to
@@ -208,8 +200,7 @@ class CNSlider extends StatefulWidget {
   final bool allowsTickValuesOnly;
 
   /// The value the filled part of the track starts from, so a slider from
-  /// -10 to 10 can fill outward from 0 (iOS 26+, macOS 26+). Null fills from
-  /// [min]. Older macOS and the Flutter fallbacks always fill from [min].
+  /// -10 to 10 can fill outward from 0. Null fills from [min].
   final double? neutralValue;
 
   @override
@@ -270,62 +261,16 @@ class _CNSliderState extends State<CNSlider> with ModalHideMixin<CNSlider> {
     return true;
   }
 
-  /// The tick values the Flutter fallback snaps to, or null when it does not
-  /// snap.
-  List<double>? get _fallbackSnapValues {
-    if (!_hasTicks || !widget.allowsTickValuesOnly) return null;
-    final explicit = widget.tickValues;
-    if (explicit != null) {
-      return explicit.isEmpty ? null : explicit;
-    }
-    final n = widget.numberOfTicks!;
-    final span = widget.max - widget.min;
-    return [for (var i = 0; i < n; i++) widget.min + span * i / (n - 1)];
-  }
-
-  /// `divisions` for the Flutter fallback: the number of gaps between
-  /// evenly spaced ticks from [CNSlider.min] to [CNSlider.max], or null when
-  /// the ticks are not spaced that way.
-  int? get _fallbackDivisions {
-    final values = _fallbackSnapValues;
-    if (values == null || values.length < 2) return null;
-    final sorted = [...values]..sort();
-    final span = widget.max - widget.min;
-    if (span <= 0) return null;
-    final gap = span / (sorted.length - 1);
-    const epsilon = 1e-9;
-    for (var i = 0; i < sorted.length; i++) {
-      if ((sorted[i] - (widget.min + gap * i)).abs() > epsilon * span.abs()) {
-        return null;
-      }
-    }
-    return sorted.length - 1;
-  }
-
-  /// The fallback's `onChanged`: snaps to the nearest tick value when the
-  /// ticks are not evenly spaced (`divisions` covers the even case).
-  ValueChanged<double> get _fallbackOnChanged {
-    final values = _fallbackSnapValues;
-    if (values == null || _fallbackDivisions != null) return widget.onChanged;
-    return (v) {
-      var nearest = values.first;
-      for (final t in values) {
-        if ((t - v).abs() < (nearest - v).abs()) nearest = t;
-      }
-      widget.onChanged(nearest);
-    };
-  }
-
   CNSliderController? _internalController;
 
   CNSliderController get _controller =>
       widget.controller ?? (_internalController ??= CNSliderController());
 
   // Default colors:
-  // - Track: use explicit trackColor, otherwise widget.color, otherwise theme primaryColor.
+  // - Track: use explicit trackColor, otherwise widget.color, otherwise
+  //   keep the system accent.
   // - Thumb: only use explicit thumbColor; otherwise keep the native default.
-  Color? get _effectiveTrackTint =>
-      widget.trackColor ?? widget.color ?? ThemeHelper.getPrimaryColor(context);
+  Color? get _effectiveTrackTint => widget.trackColor ?? widget.color;
   Color? get _effectiveThumbTint => widget.thumbColor;
   Color? get _effectiveTrackBgTint => widget.trackBackgroundColor;
 
@@ -351,53 +296,7 @@ class _CNSliderState extends State<CNSlider> with ModalHideMixin<CNSlider> {
 
   @override
   Widget build(BuildContext context) {
-    // Check if we should use native platform view
-    final isIOSOrMacOS =
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-    final shouldUseNative =
-        isIOSOrMacOS && PlatformVersion.shouldUseNativeControls;
-
-    // Fallback to Flutter widgets for non-Apple platforms and iOS < 26
-    if (!shouldUseNative) {
-      // For non-iOS/macOS, use Material Slider
-      if (!isIOSOrMacOS) {
-        return _labelled(
-          SizedBox(
-            height: widget.height,
-            width: double.infinity,
-            child: Slider(
-              value: widget.value.clamp(widget.min, widget.max).toDouble(),
-              min: widget.min,
-              max: widget.max,
-              divisions: _fallbackDivisions,
-              onChanged: widget.enabled ? _fallbackOnChanged : null,
-              onChangeStart: widget.onChangeStart,
-              onChangeEnd: widget.onChangeEnd,
-            ),
-          ),
-        );
-      }
-
-      // For iOS < 26, use CupertinoSlider
-      return _labelled(
-        SizedBox(
-          height: widget.height,
-          width: double.infinity,
-          child: CupertinoSlider(
-            value: widget.value.clamp(widget.min, widget.max).toDouble(),
-            min: widget.min,
-            max: widget.max,
-            divisions: _fallbackDivisions,
-            onChanged: widget.enabled ? _fallbackOnChanged : null,
-            onChangeStart: widget.onChangeStart,
-            onChangeEnd: widget.onChangeEnd,
-            activeColor: _effectiveTrackTint ?? CupertinoColors.activeBlue,
-            thumbColor: _effectiveThumbTint ?? CupertinoColors.white,
-          ),
-        ),
-      );
-    }
+    requireApplePlatform('CNSlider');
 
     const viewType = 'CupertinoNativeSlider';
 
@@ -523,16 +422,6 @@ class _CNSliderState extends State<CNSlider> with ModalHideMixin<CNSlider> {
     _lastSeekOnTap = widget.seekOnTap;
     _lastStyle = widget.style;
     _lastTrackConfiguration = _trackConfiguration;
-  }
-
-  /// Joins [CNSlider.semanticLabel] to the fallback slider's own node, so it
-  /// is read together with its value.
-  Widget _labelled(Widget child) {
-    final label = widget.semanticLabel;
-    if (label == null) return child;
-    return MergeSemantics(
-      child: Semantics(label: label, child: child),
-    );
   }
 
   Future<void> _syncPropsToNativeIfNeeded() async {

@@ -4,7 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 
 void main() {
   // PR #107: a bar created with an iconSize must not resend its items on the

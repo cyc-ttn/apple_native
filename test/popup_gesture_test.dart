@@ -1,4 +1,4 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -49,7 +49,7 @@ void main() {
       ),
       findsNothing,
     );
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('each item reports its own index, dividers excluded', (
     tester,
@@ -64,7 +64,7 @@ void main() {
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
     expect(selected, [1, 2]);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   group('CNPopupGesture on macOS', () {
     const channel = MethodChannel('cn_context_menu');

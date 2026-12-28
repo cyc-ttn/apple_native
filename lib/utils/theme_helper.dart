@@ -1,55 +1,33 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
-/// Utility class for accessing theme data with fallback support.
+/// Reads the appearance native views should be drawn in.
 ///
-/// This class provides methods to access theme properties that work
-/// even when CupertinoApp is not in the widget tree (e.g., when using
-/// MaterialApp with autoroute or other routing solutions).
+/// This package has no theme of its own and reads none from the app: native
+/// controls follow the system appearance, and a colour reaches them only
+/// when a component is given one. Leaving a tint unset keeps the system
+/// accent colour.
+///
+/// To pin part of the app to light or dark, override
+/// `MediaQueryData.platformBrightness` above it.
 class ThemeHelper {
-  /// Gets the brightness (light/dark mode) from the theme.
-  ///
-  /// Uses the CupertinoTheme brightness when one is set. Under a MaterialApp
-  /// that is the Material theme's brightness. When the theme sets none (a
-  /// CupertinoApp following the system), falls back to the platform
-  /// brightness.
+  /// The brightness native views are drawn in: the [MediaQuery]'s platform
+  /// brightness, which is the system's unless the app overrides it.
   static Brightness getBrightness(BuildContext context) =>
-      CupertinoTheme.brightnessOf(context);
+      MediaQuery.platformBrightnessOf(context);
 
-  /// Gets the primary/accent color from the theme.
-  ///
-  /// Tries to get color from:
-  /// 1. CupertinoTheme primaryColor (if CupertinoApp is present)
-  /// 2. Material Theme primaryColor (if MaterialApp is present)
-  /// 3. System blue (fallback)
-  static Color getPrimaryColor(BuildContext context) {
-    try {
-      final cupertinoTheme = CupertinoTheme.of(context);
-      return cupertinoTheme.primaryColor;
-    } catch (_) {
-      // CupertinoApp not in tree, try Material theme
-      try {
-        final materialTheme = Theme.of(context);
-        return materialTheme.primaryColor;
-      } catch (_) {
-        // No theme found, use system blue as fallback
-        return CupertinoColors.systemBlue;
-      }
-    }
-  }
-
-  /// Checks if the current theme is dark mode.
+  /// Whether native views are drawn in dark mode.
   static bool isDark(BuildContext context) {
     return getBrightness(context) == Brightness.dark;
   }
 
-  /// Whether the theme itself is dark, or null when the theme sets no
-  /// brightness and follows the system.
+  /// Whether the app pins dark mode, or null when it follows the system.
   ///
-  /// For native modals: a style set when one opens stays until it closes, so
-  /// a modal that should follow the system gets none.
+  /// For native windows, sheets and alerts, which follow the system on their
+  /// own: they are told a brightness only when the app overrides
+  /// `MediaQueryData.platformBrightness` to differ from the system's.
   static bool? themeIsDark(BuildContext context) {
-    final brightness = CupertinoTheme.of(context).brightness;
-    return brightness == null ? null : brightness == Brightness.dark;
+    final brightness = getBrightness(context);
+    final system = View.of(context).platformDispatcher.platformBrightness;
+    return brightness == system ? null : brightness == Brightness.dark;
   }
 }

@@ -1,18 +1,23 @@
-# Cupertino Native Example
+# apple_native example
 
-This is the demo app for the Cupertino Native package. It showcases all supported Liquid Glass widgets.
+A small catalogue of the `apple_native` components. The home page lists every
+component with the platforms it supports; tapping a row opens a page that
+shows the component in its default form, one configured variant, and the
+latest value it reported. Rows for components the running platform does not
+support are greyed out.
 
-## Running the app
+The app is built on `WidgetsApp` and uses neither Material nor Cupertino.
 
-This app only shows the Liquid Glass components when running on iOS 26 or later. You must also build it with Xcode 26 or later. To activate the Xcode 26 beta, run the following command (provided it is installed in your Applications directory).
+## Running
 
-```bash
-sudo xcode-select -s /Applications/Xcode-beta.app
-```
-
-Then run it like any other Flutter app. It works on both the iOS Simulator and real devices.
+Needs Xcode 26 or later.
 
 ```bash
 cd example
-flutter run
+flutter run -d ios      # an iOS 26+ simulator or device
+flutter run -d macos    # macOS 26+
 ```
+
+It does not run on other platforms: the components throw `UnsupportedError`
+anywhere but iOS 26+ and macOS 26+, and the example has no Android, web,
+Windows or Linux runner.

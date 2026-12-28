@@ -13,15 +13,15 @@
 
 import 'dart:io';
 
-import 'package:cupertino_native_better/cupertino_native_better.dart';
-import 'package:cupertino_native_better/utils/optional_method_call.dart';
+import 'package:apple_native/apple_native.dart';
+import 'package:apple_native/utils/optional_method_call.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _macSources =
-    'macos/cupertino_native_better/Sources/cupertino_native_better';
+    'macos/apple_native/Sources/apple_native';
 
 /// Methods a widget may send with invokeMethod although macOS does not
 /// answer them, because only its iOS code path sends them. Empty: add a

@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart';
+import 'package:flutter/widgets.dart';
 
 /// Converts a [Color] to ARGB int (0xAARRGGBB). Private helper.
 int? _argbFromColor(Color? color) {
@@ -11,14 +11,9 @@ int? _argbFromColor(Color? color) {
   return (a << 24) | (r << 16) | (g << 8) | b;
 }
 
-/// Resolves a possibly dynamic Cupertino color to a concrete ARGB int
-/// for the current [BuildContext]. Falls back to the raw color if not dynamic.
+/// Converts [color] to an ARGB int for a native view, or null when there is
+/// none: the native view then keeps its system colour.
 int? resolveColorToArgb(Color? color, BuildContext context) {
-  if (color == null) return null;
-  if (color is CupertinoDynamicColor) {
-    final resolved = color.resolveFrom(context);
-    return _argbFromColor(resolved);
-  }
   return _argbFromColor(color);
 }
 

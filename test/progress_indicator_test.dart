@@ -1,16 +1,12 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart'
-    show CircularProgressIndicator, LinearProgressIndicator;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Hosts a [CNProgressIndicator] whose options a test can change.
 class _Host extends StatefulWidget {
-  const _Host({super.key, this.indicator});
-
-  final CNProgressIndicator? indicator;
+  const _Host({super.key});
 
   @override
   State<_Host> createState() => _HostState();
@@ -31,14 +27,13 @@ class _HostState extends State<_Host> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          widget.indicator ??
-              CNProgressIndicator(
-                value: value,
-                style: style,
-                size: size,
-                tint: tint,
-                semanticLabel: 'Upload',
-              ),
+          CNProgressIndicator(
+            value: value,
+            style: style,
+            size: size,
+            tint: tint,
+            semanticLabel: 'Upload',
+          ),
         ],
       ),
     ),
@@ -46,45 +41,14 @@ class _HostState extends State<_Host> {
 }
 
 void main() {
-  group('CNProgressIndicator fallback', () {
-    // The test host takes the Flutter fallback on Android.
-    final android = TargetPlatformVariant.only(TargetPlatform.android);
-
-    testWidgets('a bar reads its label and percentage', (tester) async {
-      final semantics = tester.ensureSemantics();
-      await tester.pumpWidget(const _Host());
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
-      expect(
-        tester.getSemantics(find.byType(CNProgressIndicator)),
-        matchesSemantics(label: 'Upload', value: '25%'),
-      );
-      semantics.dispose();
-    }, variant: android);
-
-    testWidgets('a spinner without a value is a circular indicator', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        const _Host(
-          indicator: CNProgressIndicator(style: CNProgressStyle.spinner),
-        ),
-      );
-      final circle = tester.widget<CircularProgressIndicator>(
-        find.byType(CircularProgressIndicator),
-      );
-      expect(circle.value, isNull);
-    }, variant: android);
-
-    testWidgets('a bar in an unbounded row gets a fixed width', (tester) async {
-      await tester.pumpWidget(
-        const CupertinoApp(
-          home: Row(children: [CNProgressIndicator(value: 0.5)]),
-        ),
-      );
-      expect(tester.takeException(), isNull);
-      expect(tester.getSize(find.byType(CNProgressIndicator)).width, 160);
-    }, variant: android);
-  });
+  testWidgets('CNProgressIndicator throws off iOS and macOS', (tester) async {
+    await tester.pumpWidget(
+      const CupertinoApp(
+        home: Center(child: CNProgressIndicator(value: 0.5)),
+      ),
+    );
+    expect(tester.takeException(), isUnsupportedError);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   group('CNProgressIndicator native', () {
     late List<MethodCall> calls;
@@ -165,7 +129,7 @@ void main() {
         expect(sent(), isEmpty, reason: 'nothing changed since creation');
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
+      skip: !(PlatformVersion.isIOS || PlatformVersion.isMacOS),
     );
 
     testWidgets(
@@ -191,7 +155,7 @@ void main() {
         ]);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
+      skip: !(PlatformVersion.isIOS || PlatformVersion.isMacOS),
     );
 
     testWidgets(
@@ -216,7 +180,7 @@ void main() {
         expect(viewSize(tester).height, 12);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
+      skip: !(PlatformVersion.isIOS || PlatformVersion.isMacOS),
     );
 
     testWidgets(
@@ -237,7 +201,7 @@ void main() {
         expect(viewSize(tester), const Size(37, 37));
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
+      skip: !(PlatformVersion.isIOS || PlatformVersion.isMacOS),
     );
   });
 }

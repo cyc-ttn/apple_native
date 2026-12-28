@@ -1,10 +1,10 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../style/dialog_text_style.dart';
 import '../utils/dialog_text_style_encoder.dart';
 import '../utils/layout_direction.dart';
+import '../utils/platform_guard.dart';
 import '../utils/theme_helper.dart';
 
 /// Channel owned by `CNAlertManager` on the iOS and macOS sides. It carries no
@@ -49,8 +49,7 @@ class CNAlertAction<T> {
   ///
   /// On iOS this becomes `UIAlertController.preferredAction`, which renders the
   /// label in a heavier weight. On macOS it is the alert's default button:
-  /// at the trailing edge, answering Return. On the Flutter fallback it maps
-  /// to [CupertinoDialogAction.isDefaultAction].
+  /// at the trailing edge, answering Return.
   ///
   /// At most one action in a call may set this — `preferredAction` holds a
   /// single reference, so a second one would silently win.
@@ -74,9 +73,8 @@ class CNAlertAction<T> {
   /// Marks the action as destructive (e.g. "Delete", "Log out").
   ///
   /// Maps to `UIAlertAction.Style.destructive`, which renders the label in the
-  /// system destructive red, to `NSButton.hasDestructiveAction` on macOS
-  /// (which also keeps Return from pressing it unless it is [isDefault]), and
-  /// to [CupertinoDialogAction.isDestructiveAction] on the fallback.
+  /// system destructive red, and to `NSButton.hasDestructiveAction` on macOS
+  /// (which also keeps Return from pressing it unless it is [isDefault]).
   ///
   /// Cannot be combined with [isCancel] — `UIAlertAction.Style` is a single
   /// value, so one of the two would be dropped.
@@ -91,17 +89,15 @@ class CNAlertAction<T> {
   /// developer forums threads 794819 and 794833); it refused taps but looked
   /// live. That is fixed by iOS 26.2, where the label is greyed out — verified
   /// on an iPhone 16e simulator. Treat the appearance on early 26.x as
-  /// unreliable and the behaviour as correct throughout. The Flutter fallback
-  /// greys it out on every version.
+  /// unreliable and the behaviour as correct throughout.
   final bool enabled;
 }
 
 /// One text input row inside a [CNAlert].
 ///
 /// Maps to a `UITextField` added with `UIAlertController.addTextField` on iOS,
-/// to an `NSTextField` (`NSSecureTextField` when [obscureText]) in the
-/// `NSAlert` accessory view on macOS, and to a [CupertinoTextField] inside the
-/// dialog body on the fallback.
+/// and to an `NSTextField` (`NSSecureTextField` when [obscureText]) in the
+/// `NSAlert` accessory view on macOS.
 ///
 /// Only the three fields that map cleanly onto both sides are exposed.
 /// `keyboardType`, autocorrection and autocapitalization are deliberately
@@ -128,9 +124,9 @@ class CNAlertTextField {
 /// What a [CNAlert] reported back.
 ///
 /// [CNAlert.show] resolves to null when the alert produced no answer at all —
-/// the plugin was not registered, the native side failed, or the fallback route
-/// was popped without pressing a button. Anything else resolves to one of
-/// these, even when the pressed action carried no [CNAlertAction.value].
+/// the plugin was not registered, the native side failed, or a later alert
+/// superseded it. Anything else resolves to one of these, even when the
+/// pressed action carried no [CNAlertAction.value].
 @immutable
 class CNAlertResult<T> {
   /// Creates a result.
@@ -152,9 +148,8 @@ class CNAlertResult<T> {
 /// On iOS this presents a real `UIAlertController` in
 /// `UIAlertController.Style.alert`, so the dialog is the system control: system
 /// typography and button dividers, the destructive red, VoiceOver, Dynamic
-/// Type, and — on iOS 26 — the Liquid Glass appearance. Because that appearance
-/// comes from the OS with no opt-in, the native path is used on every supported
-/// iOS version rather than being gated on iOS 26.
+/// Type, and the Liquid Glass appearance, which comes from the OS with no
+/// opt-in.
 ///
 /// On macOS this presents a real `NSAlert` as a sheet on the app's window
 /// (`beginSheetModal`, never a blocking modal loop), on every supported macOS
@@ -170,9 +165,7 @@ class CNAlertResult<T> {
 ///   obscured) in the alert's accessory view; the first one has the focus.
 /// - The alert shows the app icon, as every `NSAlert` does.
 ///
-/// On every other platform the alert falls back to a [CupertinoAlertDialog]
-/// presented through [showCupertinoDialog] with `barrierDismissible: false`,
-/// matching UIKit — a `.alert` cannot be dismissed by tapping outside.
+/// [show] throws [UnsupportedError] on any platform but iOS and macOS.
 ///
 /// ## Basic usage
 ///
@@ -224,11 +217,9 @@ class CNAlert {
   ///
   /// Resolves to null when no answer was produced: the plugin is not
   /// registered, the native presentation failed (on macOS: no window to attach
-  /// the sheet to), the fallback route was popped without a button press, or —
-  /// on iOS and macOS — a second [CNAlert.show] superseded this one, taking its
-  /// alert down and resolving this call to null. The Flutter fallback stacks instead: the earlier dialog stays up and
-  /// resolves on its own button press. A pressed button — including a cancel
-  /// button — always resolves to a [CNAlertResult].
+  /// the sheet to), or a second [CNAlert.show] superseded this one, taking its
+  /// alert down and resolving this call to null. A pressed button — including
+  /// a cancel button — always resolves to a [CNAlertResult].
   ///
   /// [title] and [message] are the alert's header. [textFields] adds one input
   /// row each, in order, and their contents come back in
@@ -277,6 +268,7 @@ class CNAlert {
     CNDialogTextStyle? actionStyle,
     TextDirection? textDirection,
   }) {
+    requireApplePlatform('CNAlert');
     assert(
       actions.isNotEmpty,
       'CNAlert.show needs at least one action: an alert cannot be dismissed by '
@@ -312,22 +304,6 @@ class CNAlert {
     // instead of presenting a modal there is no way out of.
     if (!actions.any((a) => a.enabled)) {
       return Future<CNAlertResult<T>?>.value(null);
-    }
-
-    if (defaultTargetPlatform != TargetPlatform.iOS &&
-        defaultTargetPlatform != TargetPlatform.macOS) {
-      return _showFallback<T>(
-        context: context,
-        actions: actions,
-        title: title,
-        message: message,
-        textFields: textFields,
-        fontFamily: fontFamily,
-        titleStyle: titleStyle,
-        messageStyle: messageStyle,
-        actionStyle: actionStyle,
-        textDirection: textDirection,
-      );
     }
 
     return _showNative<T>(
@@ -388,7 +364,7 @@ class CNAlert {
     } on PlatformException catch (e) {
       if (throwOnFailure) rethrow;
       debugPrint(
-        '⚠️ [cupertino_native_better] CNAlert failed: ${e.code} '
+        '⚠️ [apple_native] CNAlert failed: ${e.code} '
         '${e.message ?? ''}',
       );
       return null;
@@ -398,7 +374,7 @@ class CNAlert {
       // than throwing into the caller's await -- but say so, because a silent
       // null here is indistinguishable from the user pressing cancel.
       debugPrint(
-        '⚠️ [cupertino_native_better] CNAlert: the cn_alert channel is not '
+        '⚠️ [apple_native] CNAlert: the cn_alert channel is not '
         'registered. The native plugin build is older than this Dart API, or '
         'this is a test without a mock handler. Returning null.',
       );
@@ -409,143 +385,6 @@ class CNAlert {
   static List<String> _decodeTextFields(Object? raw) {
     if (raw is! List) return const <String>[];
     return <String>[for (final entry in raw) entry?.toString() ?? ''];
-  }
-
-  static Future<CNAlertResult<T>?> _showFallback<T>({
-    required BuildContext context,
-    required List<CNAlertAction<T>> actions,
-    required String? title,
-    required String? message,
-    required List<CNAlertTextField> textFields,
-    String? fontFamily,
-    CNDialogTextStyle? titleStyle,
-    CNDialogTextStyle? messageStyle,
-    CNDialogTextStyle? actionStyle,
-    TextDirection? textDirection,
-  }) {
-    final direction = textDirection ?? Directionality.maybeOf(context);
-    return showCupertinoDialog<CNAlertResult<T>>(
-      context: context,
-      // UIKit parity: a `.alert` has no implicit outside-tap dismissal.
-      barrierDismissible: false,
-      builder: (dialogContext) {
-        final dialog = _CNAlertFallback<T>(
-          title: title,
-          message: message,
-          actions: actions,
-          textFields: textFields,
-          titleStyle: (titleStyle ?? const CNDialogTextStyle()).toTextStyle(
-            fontFamily,
-          ),
-          messageStyle: (messageStyle ?? const CNDialogTextStyle()).toTextStyle(
-            fontFamily,
-          ),
-          actionStyle: (actionStyle ?? const CNDialogTextStyle()).toTextStyle(
-            fontFamily,
-          ),
-        );
-        return direction == null
-            ? dialog
-            : Directionality(textDirection: direction, child: dialog);
-      },
-    );
-  }
-}
-
-/// The Flutter-rendered stand-in used off iOS and macOS.
-///
-/// Stateful because each [CNAlertTextField] needs a [TextEditingController] that
-/// outlives a rebuild and is disposed with the dialog.
-class _CNAlertFallback<T> extends StatefulWidget {
-  const _CNAlertFallback({
-    required this.actions,
-    required this.textFields,
-    this.title,
-    this.message,
-    this.titleStyle,
-    this.messageStyle,
-    this.actionStyle,
-  });
-
-  final List<CNAlertAction<T>> actions;
-  final List<CNAlertTextField> textFields;
-  final String? title;
-  final String? message;
-  final TextStyle? titleStyle;
-  final TextStyle? messageStyle;
-  final TextStyle? actionStyle;
-
-  @override
-  State<_CNAlertFallback<T>> createState() => _CNAlertFallbackState<T>();
-}
-
-class _CNAlertFallbackState<T> extends State<_CNAlertFallback<T>> {
-  late final List<TextEditingController> _controllers = [
-    for (final field in widget.textFields)
-      TextEditingController(text: field.initialText),
-  ];
-
-  @override
-  void dispose() {
-    for (final controller in _controllers) {
-      controller.dispose();
-    }
-    super.dispose();
-  }
-
-  Widget? _buildContent() {
-    final children = <Widget>[
-      if (widget.message != null)
-        Text(widget.message!, style: widget.messageStyle),
-      for (var i = 0; i < _controllers.length; i++)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: CupertinoTextField(
-            controller: _controllers[i],
-            placeholder: widget.textFields[i].placeholder,
-            obscureText: widget.textFields[i].obscureText,
-          ),
-        ),
-    ];
-
-    if (children.isEmpty) return null;
-    if (children.length == 1) return children.single;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: children,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return CupertinoAlertDialog(
-      title: widget.title == null
-          ? null
-          : Text(widget.title!, style: widget.titleStyle),
-      content: _buildContent(),
-      actions: [
-        for (final action in widget.actions)
-          CupertinoDialogAction(
-            isDefaultAction: action.isDefault,
-            isDestructiveAction: action.isDestructive,
-            onPressed: action.enabled
-                ? () => Navigator.of(context).pop(
-                    CNAlertResult<T>(
-                      value: action.value,
-                      textFields: [
-                        for (final controller in _controllers) controller.text,
-                      ],
-                    ),
-                  )
-                : null,
-            textStyle: action.isDestructive && widget.actionStyle != null
-                ? dialogStyleWithoutColor(widget.actionStyle)
-                : widget.actionStyle,
-            child: Text(action.label),
-          ),
-      ],
-    );
   }
 }
 

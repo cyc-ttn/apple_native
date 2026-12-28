@@ -3,9 +3,9 @@ import 'package:flutter/services.dart';
 
 import '../style/sf_symbol.dart';
 import '../style/native_list.dart';
-import '../utils/version_detector.dart';
+import '../utils/platform_guard.dart';
 
-/// When the iOS 26 Liquid Glass tab bar collapses to a compact pill.
+/// When the Liquid Glass tab bar collapses to a compact pill.
 ///
 /// Mirrors `UITabBarController.MinimizeBehavior`. Scroll-driven cases
 /// ([onScrollDown]/[onScrollUp]) require a tab backed by a [CNNativeList]
@@ -37,7 +37,7 @@ class CNTabAccessory {
   const CNTabAccessory({required this.text, this.sfSymbol});
 }
 
-/// A configurable native iOS 26 tab bar — the full-screen native take-over
+/// A configurable native tab bar — the full-screen native take-over
 /// (`UITabBarController` via SwiftUI), with **search**, **minimize-on-scroll**,
 /// a **bottom accessory**, **native lists**, and optional **Flutter content**
 /// per tab — all driven from Dart.
@@ -45,15 +45,14 @@ class CNTabAccessory {
 /// A tab that wants the minimize behavior must supply a [CNNativeList]
 /// (`CNTab(..., nativeList: ...)`) so iOS has a real native scroll view to
 /// observe. A tab with no list and no search role hosts your Flutter content
-/// (root mode) or a placeholder (modal). Native on iOS 26 and later and on
-/// macOS; a no-op elsewhere.
+/// (root mode) or a placeholder (modal). [enable] throws
+/// [UnsupportedError] on any platform but iOS and macOS.
 ///
 /// On macOS the tabs become the window's native sidebar: the window's
 /// content is put in an `NSSplitViewController`, with the tabs as sidebar
 /// rows (their symbols, badges and selection) and the Flutter view beside
-/// them, where it keeps working as before: the system's sidebar, Liquid
-/// Glass on macOS 26 and later. The search tab becomes the sidebar's search
-/// field:
+/// them, where it keeps working as before: the system's sidebar, in
+/// Liquid Glass. The search tab becomes the sidebar's search field:
 /// typing selects the search tab and reports the text to `onSearchChanged`,
 /// clearing it goes back to the previous tab. A tab with a [CNNativeList]
 /// shows that list in place of the Flutter content, under the tab's title;
@@ -91,6 +90,7 @@ class CNTabBarNative {
 
   static bool _enabled = false;
   static void Function(int index)? _onTabSelected;
+  static void Function(int index)? _onTabReselected;
   static void Function(int tabIndex, int itemIndex)? _onListItemTap;
   static void Function(String query)? _onSearchChanged;
   static VoidCallback? _onAccessoryTap;
@@ -106,8 +106,16 @@ class CNTabBarNative {
   /// closed only by [disable]. On macOS the close button is at the trailing
   /// end of a native list's title.
   ///
-  /// [isDark] sets the bar's appearance. Null draws it light on iOS and
-  /// follows the system on macOS.
+  /// [isDark] sets the bar's appearance. Null follows the system. On iOS
+  /// the Flutter content in root mode inherits it, so a fixed value also
+  /// fixes the app's `platformBrightness`.
+  ///
+  /// [onTabReselected] reports a tap on the tab that's already selected
+  /// (iOS), for a tab that toggles something, such as a menu.
+  ///
+  /// In root mode, a search tab with no [CNTab.nativeList] hosts the
+  /// Flutter content like any other tab (iOS), with no native search field:
+  /// the app draws its search screen and field itself.
   static Future<void> enable({
     required List<CNTab> tabs,
     int selectedIndex = 0,
@@ -121,24 +129,18 @@ class CNTabBarNative {
     bool sidebarOnWideScreens = false,
     bool showCloseButton = true,
     void Function(int index)? onTabSelected,
+    void Function(int index)? onTabReselected,
     void Function(int tabIndex, int itemIndex)? onListItemTap,
     void Function(String query)? onSearchChanged,
     VoidCallback? onAccessoryTap,
     VoidCallback? onDismissed,
   }) async {
-    // iOS 26+ and macOS — no-op elsewhere.
-    final mac =
-        !kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.macOS &&
-        PlatformVersion.shouldUseNativeControls;
-    if (!mac &&
-        (defaultTargetPlatform != TargetPlatform.iOS ||
-            !PlatformVersion.shouldUseNativeGlass)) {
-      return;
-    }
+    requireApplePlatform('CNTabBarNative');
+    final mac = defaultTargetPlatform == TargetPlatform.macOS;
     if (_enabled) return;
 
     _onTabSelected = onTabSelected;
+    _onTabReselected = onTabReselected;
     _onListItemTap = onListItemTap;
     _onSearchChanged = onSearchChanged;
     _onAccessoryTap = onAccessoryTap;
@@ -169,7 +171,7 @@ class CNTabBarNative {
       if (tintColor != null) 'tint': tintColor.toARGB32(),
       if (unselectedTintColor != null)
         'unselectedTint': unselectedTintColor.toARGB32(),
-      // Missing means light on iOS and the system's appearance on macOS.
+      // Missing follows the system.
       if (isDark != null) 'isDark': isDark,
       'asRoot': asRoot,
       'nativeSearchFilter': nativeSearchFilter,
@@ -257,10 +259,34 @@ class CNTabBarNative {
     });
   }
 
-  /// Switch between light and dark appearance.
-  static Future<void> setBrightness({required bool isDark}) async {
+  /// Switch between light and dark appearance; null follows the system.
+  static Future<void> setBrightness({required bool? isDark}) async {
     if (!_enabled) return;
     await _channel.invokeMethod('setBrightness', {'isDark': isDark});
+  }
+
+  /// Hide or show the bar, for a full-screen view such as a photo viewer
+  /// (iOS). The tabs' content doesn't move. Does nothing on macOS.
+  static Future<void> setTabBarHidden(bool hidden) async {
+    if (!_enabled || defaultTargetPlatform == TargetPlatform.macOS) return;
+    await _channel.invokeMethod('setTabBarHidden', {'hidden': hidden});
+  }
+
+  /// Change the symbols of the tab at [index], for an icon that shows the
+  /// app's state, such as a menu tab that turns into a chevron while its
+  /// menu is open. [activeSfSymbol] null uses [sfSymbol] when selected too.
+  /// iOS only; does nothing on macOS.
+  static Future<void> setTabSymbol({
+    required int index,
+    required CNSymbol sfSymbol,
+    CNSymbol? activeSfSymbol,
+  }) async {
+    if (!_enabled || defaultTargetPlatform == TargetPlatform.macOS) return;
+    await _channel.invokeMethod('setTabSymbol', {
+      'index': index,
+      'sfSymbol': sfSymbol.name,
+      'activeSfSymbol': activeSfSymbol?.name,
+    });
   }
 
   /// Change when the tab bar minimizes.
@@ -309,6 +335,9 @@ class CNTabBarNative {
       case 'onTabSelected':
         _onTabSelected?.call(args['index'] as int);
         break;
+      case 'onTabReselected':
+        _onTabReselected?.call(args['index'] as int);
+        break;
       case 'onListItemTap':
         _onListItemTap?.call(args['tabIndex'] as int, args['itemIndex'] as int);
         break;
@@ -331,6 +360,7 @@ class CNTabBarNative {
   static void _reset() {
     _enabled = false;
     _onTabSelected = null;
+    _onTabReselected = null;
     _onListItemTap = null;
     _onSearchChanged = null;
     _onAccessoryTap = null;
@@ -360,7 +390,7 @@ class CNTab {
 
   /// Whether this tab is the search tab.
   ///
-  /// Only one tab should be marked as a search tab. On iOS 26 it renders as the
+  /// Only one tab should be marked as a search tab. On iOS it renders as the
   /// detached search button that morphs into a search field.
   final bool isSearchTab;
 
@@ -380,7 +410,7 @@ class CNTab {
   /// Optional native list content for this tab.
   ///
   /// When set, the tab's content is rendered as a native scrollable list,
-  /// which is what allows [CNTabBarNative] to drive the iOS 26
+  /// which is what allows [CNTabBarNative] to drive the
   /// minimize-on-scroll behavior.
   final CNNativeList? nativeList;
 

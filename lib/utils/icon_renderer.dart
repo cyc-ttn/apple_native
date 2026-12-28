@@ -1,7 +1,7 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 /// Detects image format from asset path or image data.
 ///
@@ -176,7 +176,7 @@ void clearIconImageCache() => _iconBytesCache.clear();
 Future<Uint8List?> iconDataToImageBytes(
   IconData iconData, {
   double size = 25.0,
-  Color color = CupertinoColors.black,
+  Color color = const Color(0xFF000000),
 }) {
   final double pixelRatio =
       ui.PlatformDispatcher.instance.views.first.devicePixelRatio;
@@ -304,8 +304,8 @@ Future<Uint8List?> _renderIconToImageBytes(
 
     // Re-blit into a square `size × size` (logical pixels) canvas, with
     // the visible glyph scaled to FILL the canvas (preserving aspect
-    // ratio). Standard icon fonts like CupertinoIcons / Material Icons
-    // render their glyphs inside the em-box with their own built-in
+    // ratio). Standard icon fonts render their glyphs inside the em-box
+    // with their own built-in
     // padding — if we just placed the glyph 1:1, the visible ink would
     // be smaller than the SF Symbol at the same pointSize and the rows
     // would look mismatched. Scaling to fill the requested `size`

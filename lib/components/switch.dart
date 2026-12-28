@@ -1,13 +1,12 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import '../channel/params.dart';
-import '../utils/version_detector.dart';
 import '../utils/theme_helper.dart';
 import '../utils/modal_hide_mixin.dart';
 import '../utils/optional_method_call.dart';
+import '../utils/platform_guard.dart';
 
 /// Controller for a [CNSwitch] that allows imperative updates from Dart
 /// to the underlying native UISwitch/NSSwitch instance.
@@ -41,14 +40,13 @@ class CNSwitchController {
   }
 }
 
-/// A Cupertino-native switch rendered by the host platform.
+/// The system switch, rendered by the host platform.
 ///
-/// On iOS 26+ and on every macOS this embeds the system switch through a
-/// platform view (on macOS a SwiftUI toggle in the switch style, which draws
-/// the AppKit switch and takes [color]). Below iOS 26 it is a
-/// [CupertinoSwitch], and on other platforms Flutter's [Switch].
+/// Embeds the native switch through a platform view (on macOS a SwiftUI
+/// toggle in the switch style, which draws the AppKit switch and takes
+/// [color]). Throws [UnsupportedError] on any platform but iOS and macOS.
 class CNSwitch extends StatefulWidget {
-  /// Creates a Cupertino-native switch.
+  /// Creates a native switch.
   const CNSwitch({
     super.key,
     required this.value,
@@ -76,7 +74,7 @@ class CNSwitch extends StatefulWidget {
   /// Visual height of the embedded platform view.
   final double height;
 
-  /// Optional tint color to apply to the switch.
+  /// Optional tint color to apply to the switch. Null keeps the system's.
   final Color? color;
 
   /// When true (default), destroys the native switch's PlatformView while a
@@ -84,8 +82,7 @@ class CNSwitch extends StatefulWidget {
   /// iOS hybrid-composition z-order bleed (Issue #53) where the host-page
   /// PlatformView's pixels leak through a sheet that also contains a
   /// PlatformView (CN-widget). Requires `CNTabBarRouteObserver()` to be
-  /// registered in the app's `navigatorObservers`. No effect on non-iOS or
-  /// iOS < 26 (Flutter fallback path).
+  /// registered in the app's `navigatorObservers`. No effect on macOS.
   final bool autoHideOnModal;
 
   /// What VoiceOver reads for the switch.
@@ -120,8 +117,7 @@ class _CNSwitchState extends State<CNSwitch> with ModalHideMixin<CNSwitch> {
   CNSwitchController get _controller =>
       widget.controller ?? (_internalController ??= CNSwitchController());
 
-  Color? get _effectiveColor =>
-      widget.color ?? ThemeHelper.getPrimaryColor(context);
+  Color? get _effectiveColor => widget.color;
 
   @override
   void dispose() {
@@ -144,40 +140,7 @@ class _CNSwitchState extends State<CNSwitch> with ModalHideMixin<CNSwitch> {
 
   @override
   Widget build(BuildContext context) {
-    // Check if we should use native platform view
-    final isIOSOrMacOS =
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-    final shouldUseNative =
-        isIOSOrMacOS && PlatformVersion.shouldUseNativeControls;
-
-    // Fallback to Flutter widgets for non-Apple platforms and iOS < 26
-    if (!shouldUseNative) {
-      // For non-iOS/macOS, use Material Switch
-      if (!isIOSOrMacOS) {
-        return _labelled(
-          SizedBox(
-            height: widget.height,
-            child: Switch(
-              value: widget.value,
-              onChanged: widget.enabled ? widget.onChanged : null,
-            ),
-          ),
-        );
-      }
-
-      // For iOS < 26, use CupertinoSwitch
-      return _labelled(
-        SizedBox(
-          height: widget.height,
-          child: CupertinoSwitch(
-            value: widget.value,
-            onChanged: widget.enabled ? widget.onChanged : null,
-            activeTrackColor: _effectiveColor,
-          ),
-        ),
-      );
-    }
+    requireApplePlatform('CNSwitch');
 
     const viewType = 'CupertinoNativeSwitch';
     // Platform views expand to the biggest size in unconstrained axes.
@@ -283,14 +246,6 @@ class _CNSwitchState extends State<CNSwitch> with ModalHideMixin<CNSwitch> {
 
   /// Joins [CNSwitch.semanticLabel] to the fallback switch's own node, so it
   /// is read together with its on/off state.
-  Widget _labelled(Widget child) {
-    final label = widget.semanticLabel;
-    if (label == null) return child;
-    return MergeSemantics(
-      child: Semantics(label: label, child: child),
-    );
-  }
-
   Future<void> _syncPropsToNativeIfNeeded() async {
     final channel = _channel;
     if (channel == null) return;

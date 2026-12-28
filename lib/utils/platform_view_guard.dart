@@ -10,15 +10,14 @@ import 'package:flutter/foundation.dart';
 ///
 /// This guard delays platform-view widgets by 500 ms in **debug mode
 /// only** — release builds (cold start, no isolate-recycling) flip
-/// readiness to `true` immediately so the native iOS 26 widgets render
-/// from the very first frame and no Flutter fallback is briefly shown
-/// (Issue #41).
+/// readiness to `true` immediately so the native views render from the
+/// very first frame (Issue #41).
 ///
 /// Usage inside component `build` methods:
 /// ```dart
 /// if (!PlatformViewGuard.isReady) {
 ///   PlatformViewGuard.ensureScheduled();
-///   return _fallbackWidget();
+///   return const SizedBox.shrink();
 /// }
 /// return UiKitView(...);
 /// ```
@@ -27,7 +26,7 @@ class PlatformViewGuard {
 
   // Release builds: ready immediately. There is no hot-restart in
   // production so the isolate-recycle race the guard exists for can't
-  // happen — and the 500 ms fallback flash is very visible to users.
+  // happen — and a 500 ms gap is very visible to users.
   static bool _ready = kReleaseMode;
   static bool _scheduled = false;
 

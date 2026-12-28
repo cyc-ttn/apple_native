@@ -1,4 +1,4 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -145,7 +145,6 @@ void main() {
         expect(sent(), isEmpty, reason: 'nothing changed since creation');
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
     );
 
     testWidgets(
@@ -159,7 +158,6 @@ void main() {
         expect(tester.takeException(), isNull);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
     );
 
     testWidgets(
@@ -170,7 +168,6 @@ void main() {
         expect(tester.getSize(find.byType(AppKitView)).width, parent);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
     );
 
     testWidgets(
@@ -202,7 +199,6 @@ void main() {
         expect(sent(), isEmpty);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
     );
 
     testWidgets(
@@ -227,7 +223,6 @@ void main() {
         expect(sent()[1].arguments, {'text': 'swift'});
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
     );
 
     testWidgets(
@@ -242,7 +237,6 @@ void main() {
         expect((sent().single.arguments as Map)['tint'], 0xFF34C759);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
     );
   });
 
@@ -262,7 +256,20 @@ void main() {
         expect(sent(), isEmpty);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
     );
+  });
+
+  testWidgets('CNSearchBar throws UnsupportedError off iOS and macOS', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: CNSearchBar(),
+      ),
+    );
+    expect(tester.takeException(), isUnsupportedError);
+    debugDefaultTargetPlatformOverride = null;
   });
 }

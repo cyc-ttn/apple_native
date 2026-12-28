@@ -1,16 +1,14 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../channel/params.dart';
-import '../style/glass_effect.dart';
 import '../style/sf_symbol.dart';
 import '../utils/modal_hide_mixin.dart';
 import '../utils/optional_method_call.dart';
+import '../utils/platform_guard.dart';
 import '../utils/theme_helper.dart';
-import '../utils/version_detector.dart';
-import 'liquid_glass_container.dart';
 
 /// Controller for imperatively managing [CNSearchBar] state.
 class CNSearchBarController {
@@ -88,21 +86,21 @@ class CNSearchBarController {
 /// and expands to a full-width text field when tapped. This creates an
 /// elegant iOS-native animation.
 ///
-/// On iOS 26+ it is a SwiftUI search bar with a Liquid Glass background; on
-/// older iOS and on other platforms it is drawn in Flutter. The [controller]'s
+/// On iOS it is a SwiftUI search bar with a Liquid Glass background. Throws
+/// [UnsupportedError] on any platform but iOS and macOS. The [controller]'s
 /// methods work on the iOS bar as on macOS: `setText` and `clear` report the
 /// new text through [onChanged], `expand` and `collapse` through
 /// [onExpandStateChanged] (collapsing also clears the text and ends
 /// editing), and `focus` opens a collapsed bar before it brings up the
 /// keyboard.
 ///
-/// On macOS (every supported version) it is a native `NSSearchField`, which
+/// On macOS it is a native `NSSearchField`, which
 /// keeps the keyboard while the user types and hands it back to Flutter when
 /// the search ends. macOS search fields have no Cancel button, so there:
 ///
 /// * [expandable] works like the search item of a window toolbar: the bar
 ///   starts as a magnifying-glass button ([collapsedWidth] wide, Liquid
-///   Glass on macOS 26+), a click opens the field and focuses it, and the
+///   Glass), a click opens the field and focuses it, and the
 ///   field closes again when it loses focus while empty.
 /// * Esc is the cancel gesture: the first Esc clears the text, Esc in an
 ///   empty field ends the search, closes an expandable bar and calls
@@ -206,7 +204,7 @@ class CNSearchBar extends StatefulWidget {
 
   /// Custom search icon (defaults to magnifyingglass SF Symbol).
   ///
-  /// On iOS 26+ the icon is drawn at [CNSymbol.size] (16 pt by default) at
+  /// On iOS the icon is drawn at [CNSymbol.size] (16 pt by default) at
   /// the default text size, and grows and shrinks with Dynamic Type like the
   /// field's text.
   final CNSymbol? searchIcon;
@@ -230,7 +228,7 @@ class CNSearchBar extends StatefulWidget {
   final TextInputType keyboardType;
 
   /// What VoiceOver reads for the button that clears the text. Defaults to
-  /// the localized "Clear" of [CupertinoLocalizations.clearButtonLabel].
+  /// "Clear", in English: pass the app's own translation.
   final String? clearButtonSemanticLabel;
 
   /// When true (default), destroys the native search bar's PlatformView while
@@ -238,8 +236,7 @@ class CNSearchBar extends StatefulWidget {
   /// iOS hybrid-composition z-order bleed (Issue #53) where a host-page
   /// CNSearchBar's pixels leak through a sheet that also contains a
   /// CN-widget. Requires `CNTabBarRouteObserver()` to be registered in the
-  /// app's `navigatorObservers`. No effect on iOS < 26 / non-iOS (Flutter
-  /// fallback).
+  /// app's `navigatorObservers`. No effect on macOS.
   ///
   /// When false, the native view stays while a modal (a dialog, popup or
   /// sheet) is up, and its Liquid Glass glow is clipped to the view's bounds
@@ -270,8 +267,6 @@ class _CNSearchBarState extends State<CNSearchBar>
 
   late AnimationController _animationController;
   late Animation<double> _expandAnimation;
-  late TextEditingController _textController;
-  late FocusNode _focusNode;
 
   MethodChannel? _channel;
   CNSearchBarController? _internalController;
@@ -305,12 +300,6 @@ class _CNSearchBarState extends State<CNSearchBar>
       reverseCurve: Curves.easeInCubic,
     );
 
-    _textController = TextEditingController();
-    _textController.addListener(_onTextChanged);
-
-    _focusNode = FocusNode();
-    _focusNode.addListener(_onFocusChanged);
-
     if (_isExpanded) {
       _animationController.value = 1.0;
     }
@@ -330,8 +319,7 @@ class _CNSearchBarState extends State<CNSearchBar>
   }
 
   bool get _usesMacSearchField =>
-      defaultTargetPlatform == TargetPlatform.macOS &&
-      PlatformVersion.shouldUseNativeControls;
+      defaultTargetPlatform == TargetPlatform.macOS;
 
   /// The options of the macOS field that can change after it is created.
   Map<String, Object?> _macConfig(BuildContext context) => <String, Object?>{
@@ -373,25 +361,8 @@ class _CNSearchBarState extends State<CNSearchBar>
   @override
   void dispose() {
     _animationController.dispose();
-    _textController.dispose();
-    _focusNode.dispose();
     _controller._detach();
     super.dispose();
-  }
-
-  void _onTextChanged() {
-    final text = _textController.text;
-    if (_searchText != text) {
-      setState(() => _searchText = text);
-      widget.onChanged?.call(text);
-      _channel?.invokeMethod('textChanged', {'text': text});
-    }
-  }
-
-  void _onFocusChanged() {
-    if (_focusNode.hasFocus && widget.expandable && !_isExpanded) {
-      _expand();
-    }
   }
 
   void _onPlatformViewCreated(int id) {
@@ -410,7 +381,6 @@ class _CNSearchBarState extends State<CNSearchBar>
         final text = call.arguments['text'] as String? ?? '';
         if (mounted) {
           setState(() => _searchText = text);
-          _textController.text = text;
           widget.onChanged?.call(text);
         }
         break;
@@ -440,66 +410,33 @@ class _CNSearchBarState extends State<CNSearchBar>
 
       if (expanded) {
         _animationController.forward();
-        if (widget.autofocus) {
-          Future.delayed(const Duration(milliseconds: 100), () {
-            if (mounted) _focusNode.requestFocus();
-          });
-        }
       } else {
         _animationController.reverse();
-        _focusNode.unfocus();
       }
-    }
-  }
-
-  void _expand() {
-    if (!_isExpanded && widget.expandable) {
-      _setExpanded(true);
-      _channel?.invokeMethod('expand', {'animated': true});
     }
   }
 
   void _collapse() {
     if (_isExpanded && widget.expandable) {
       _setExpanded(false);
-      _textController.clear();
+      if (_searchText.isNotEmpty) {
+        setState(() => _searchText = '');
+        widget.onChanged?.call('');
+        _channel?.invokeMethod('textChanged', {'text': ''});
+      }
       _channel?.invokeMethod('collapse', {'animated': true});
     }
   }
 
-  void _onTap() {
-    if (!_isExpanded) {
-      _expand();
-    }
-  }
-
-  void _onCancelTap() {
-    widget.onCancelTap?.call();
-    _collapse();
-  }
-
-  void _onClear() {
-    _textController.clear();
-    _channel?.invokeMethod('clear', null);
-  }
-
-  void _onSubmitted(String text) {
-    widget.onSubmitted?.call(text);
-  }
-
   @override
   Widget build(BuildContext context) {
-    // macOS: NSSearchField, which every supported macOS has.
+    requireApplePlatform('CNSearchBar');
+
     if (_usesMacSearchField) {
       return _buildMacOSSearchBar(context);
     }
 
-    if (defaultTargetPlatform == TargetPlatform.iOS &&
-        PlatformVersion.shouldUseNativeGlass) {
-      return _buildNativeSearchBar(context);
-    }
-
-    return _buildFlutterSearchBar(context);
+    return _buildNativeSearchBar(context);
   }
 
   /// The creation parameters of the native views.
@@ -523,7 +460,8 @@ class _CNSearchBarState extends State<CNSearchBar>
     if (widget.searchIcon?.size != null)
       'searchIconSize': widget.searchIcon!.size,
     if (widget.clearIcon?.size != null) 'clearIconSize': widget.clearIcon!.size,
-    'clearButtonLabel': _clearButtonLabel(context),
+    if (widget.clearButtonSemanticLabel != null)
+      'clearButtonLabel': widget.clearButtonSemanticLabel,
     ..._keyboardParams,
     // The view is created again after a modal (autoHideOnModal) or a move
     // in the tree: it starts with the text and the expanded state the bar
@@ -532,14 +470,6 @@ class _CNSearchBarState extends State<CNSearchBar>
     if (_searchText.isNotEmpty) 'text': _searchText,
     'isDark': ThemeHelper.isDark(context),
   };
-
-  String _clearButtonLabel(BuildContext context) =>
-      widget.clearButtonSemanticLabel ??
-      Localizations.of<CupertinoLocalizations>(
-        context,
-        CupertinoLocalizations,
-      )?.clearButtonLabel ??
-      'Clear';
 
   /// [CNSearchBar.textCapitalization], [CNSearchBar.autocorrect] and
   /// [CNSearchBar.keyboardType] for the native field.
@@ -635,7 +565,7 @@ class _CNSearchBarState extends State<CNSearchBar>
           widget.keyboardType,
           widget.searchIcon?.size,
           widget.clearIcon?.size,
-          _clearButtonLabel(context),
+          widget.clearButtonSemanticLabel,
         ),
       ),
       viewType: 'CNSearchBar',
@@ -669,151 +599,9 @@ class _CNSearchBarState extends State<CNSearchBar>
     );
   }
 
-  Widget _buildFlutterSearchBar(BuildContext context) {
-    final effectiveTint = widget.tint ?? CupertinoColors.systemBlue;
-    final effectiveBackgroundColor =
-        widget.backgroundColor ??
-        CupertinoColors.systemGrey6.resolveFrom(context);
-    final effectiveTextColor =
-        widget.textColor ?? CupertinoColors.label.resolveFrom(context);
-    final effectivePlaceholderColor =
-        widget.placeholderColor ??
-        CupertinoColors.placeholderText.resolveFrom(context);
-
-    // Caps the row at the parent's width; an unbounded parent (a horizontal
-    // scroll view) gets the screen width.
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width),
-      child: AnimatedBuilder(
-        animation: _expandAnimation,
-        builder: (context, child) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // The bar expands into what the Cancel button leaves of the row.
-            Flexible(
-              child: _BarIntrinsics(
-                minWidth: widget.collapsedWidth,
-                maxWidth: MediaQuery.sizeOf(context).width,
-                height: widget.expandedHeight,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final expandedWidth = constraints.maxWidth;
-                    final currentWidth = widget.expandable
-                        ? widget.collapsedWidth +
-                              (expandedWidth - widget.collapsedWidth) *
-                                  _expandAnimation.value
-                        : expandedWidth;
-                    return AnimatedContainer(
-                      duration: const Duration(milliseconds: 300),
-                      curve: Curves.easeOutCubic,
-                      width: currentWidth,
-                      height: widget.expandedHeight,
-                      child: GestureDetector(
-                        onTap: _onTap,
-                        child: LiquidGlassContainer(
-                          config: LiquidGlassConfig(
-                            effect: CNGlassEffect.regular,
-                            shape: CNGlassEffectShape.capsule,
-                            tint: effectiveBackgroundColor,
-                            interactive: true,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  CupertinoIcons.search,
-                                  size: 18,
-                                  color: effectiveTint,
-                                ),
-                                if (_expandAnimation.value > 0.3) ...[
-                                  // The gap sits inside Expanded: the field
-                                  // appears while AnimatedContainer still lags
-                                  // near collapsedWidth, too narrow for a fixed
-                                  // 8 px gap.
-                                  Expanded(
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(left: 8),
-                                      child: Opacity(
-                                        opacity:
-                                            (_expandAnimation.value - 0.3) /
-                                            0.7,
-                                        child: CupertinoTextField(
-                                          controller: _textController,
-                                          focusNode: _focusNode,
-                                          placeholder: widget.placeholder,
-                                          placeholderStyle: TextStyle(
-                                            color: effectivePlaceholderColor,
-                                          ),
-                                          style: TextStyle(
-                                            color: effectiveTextColor,
-                                          ),
-                                          decoration: null,
-                                          padding: EdgeInsets.zero,
-                                          onSubmitted: _onSubmitted,
-                                          textCapitalization:
-                                              widget.textCapitalization,
-                                          autocorrect: widget.autocorrect,
-                                          keyboardType: widget.keyboardType,
-                                          textInputAction:
-                                              TextInputAction.search,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  if (_searchText.isNotEmpty)
-                                    Semantics(
-                                      button: true,
-                                      label: _clearButtonLabel(context),
-                                      excludeSemantics: true,
-                                      child: GestureDetector(
-                                        onTap: _onClear,
-                                        child: Icon(
-                                          CupertinoIcons.xmark_circle_fill,
-                                          size: 18,
-                                          color: effectivePlaceholderColor,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-            // Hidden but still sized while collapsing, so the bar does not
-            // first widen into the space Cancel gives back.
-            if (widget.showCancelButton &&
-                (_isExpanded || _animationController.isAnimating)) ...[
-              const SizedBox(width: 8),
-              Visibility(
-                visible: _isExpanded,
-                maintainSize: true,
-                maintainAnimation: true,
-                maintainState: true,
-                child: CupertinoButton(
-                  padding: EdgeInsets.zero,
-                  onPressed: _onCancelTap,
-                  child: Text(
-                    widget.cancelText,
-                    style: TextStyle(color: effectiveTint),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
 }
 
-/// Answers intrinsic size queries for the fallback bar, whose width comes
+/// Answers intrinsic size queries for the macOS bar, whose width comes
 /// from a [LayoutBuilder] that cannot answer them: the collapsed width at
 /// least, the screen width at most, and the bar's height. Lets the bar sit
 /// inside [IntrinsicHeight] or [IntrinsicWidth].

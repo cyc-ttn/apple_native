@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:cupertino_native_better/utils/icon_renderer.dart';
+import 'package:apple_native/utils/icon_renderer.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 

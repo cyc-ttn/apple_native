@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:cupertino_native_better/cupertino_native_method_channel.dart';
+import 'package:apple_native/cupertino_native_method_channel.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

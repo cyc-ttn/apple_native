@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -211,19 +211,29 @@ void main() {
   }) {
     return CupertinoApp(
       navigatorObservers: observers,
-      theme: CupertinoThemeData(brightness: brightness),
-      home: Directionality(
-        textDirection: direction,
-        child: Stack(
-          key: pageKey,
-          children: [
-            if (showAnchor)
-              Positioned(
-                left: 50,
-                top: 300,
-                child: SizedBox(key: key ?? anchorKey, width: 100, height: 40),
-              ),
-          ],
+      home: Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(platformBrightness: brightness),
+          child: Directionality(
+            textDirection: direction,
+            child: Stack(
+              key: pageKey,
+              children: [
+                if (showAnchor)
+                  Positioned(
+                    left: 50,
+                    top: 300,
+                    child: SizedBox(
+                      key: key ?? anchorKey,
+                      width: 100,
+                      height: 40,
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -529,79 +539,26 @@ void main() {
       expect(CNPopover.isShown, isFalse);
     }, variant: platforms);
 
-    testWidgets(
-      'falls back to the Cupertino popup without a native side',
-      (tester) async {
-        mode = 'missing';
-        await tester.pumpWidget(page());
-        final result = CNPopover.show(
-          context: contextOf(tester),
-          content: content,
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('Sort By'), findsOneWidget);
-        await tester.tap(find.text('Name'));
-        await tester.pumpAndSettle();
-        expect(await result, 'name');
-      },
-      variant: platforms,
-    );
-  });
-
-  group('elsewhere (Cupertino popup)', () {
-    final platforms = TargetPlatformVariant(const {
-      TargetPlatform.android,
-      TargetPlatform.linux,
-      TargetPlatform.windows,
-    });
-
-    testWidgets('shows the content without the native channel', (tester) async {
+    testWidgets('returns null without a native side', (tester) async {
+      mode = 'missing';
       await tester.pumpWidget(page());
-      final changes = <String>[];
       final result = CNPopover.show(
         context: contextOf(tester),
         content: content,
-        onToggleChanged: (id, value) => changes.add('$id=$value'),
       );
       await tester.pumpAndSettle();
-      expect(calls, isEmpty);
-      expect(CNPopover.isShown, isTrue);
-      for (final text in ['Sort By', 'Pick one', 'Name', 'Size', 'Apply']) {
-        expect(find.text(text), findsOneWidget);
-      }
-
-      await tester.tap(find.byType(CupertinoSwitch));
-      await tester.pumpAndSettle();
-      expect(changes, ['folders=false']);
-
-      // A disabled row does nothing.
-      await tester.tap(find.text('Size'));
-      await tester.pumpAndSettle();
-      expect(find.text('Sort By'), findsOneWidget);
-
-      await tester.tap(find.text('Apply'));
-      await tester.pumpAndSettle();
-      expect(await result, 'apply');
+      expect(find.text('Sort By'), findsNothing);
+      expect(await result, isNull);
       expect(CNPopover.isShown, isFalse);
     }, variant: platforms);
-
-    testWidgets('cancel, dismiss and update', (tester) async {
-      await tester.pumpWidget(page());
-      var result = CNPopover.show(context: contextOf(tester), content: content);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(await result, isNull);
-
-      result = CNPopover.show(context: contextOf(tester), content: content);
-      await tester.pumpAndSettle();
-      await CNPopover.update(const CNPopoverContent(title: 'Updated'));
-      await tester.pump();
-      expect(find.text('Updated'), findsOneWidget);
-      await CNPopover.dismiss();
-      await tester.pumpAndSettle();
-      expect(find.text('Updated'), findsNothing);
-      expect(await result, isNull);
-    }, variant: platforms);
   });
+
+  testWidgets('throws off iOS and macOS', (tester) async {
+    await tester.pumpWidget(page());
+    await expectLater(
+      CNPopover.show(context: contextOf(tester), content: content),
+      throwsUnsupportedError,
+    );
+    expect(calls, isEmpty);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

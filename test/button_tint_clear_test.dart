@@ -1,4 +1,4 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -93,6 +93,5 @@ void main() {
       expect(styleCalls(), ['{tint: ${0xFFFFCC00}}', '{clearTint: true}']);
       debugDefaultTargetPlatformOverride = null;
     },
-    skip: !PlatformVersion.shouldUseNativeGlass,
   );
 }

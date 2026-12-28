@@ -31,8 +31,8 @@ class CNDialogTextStyle {
   /// system red.
   final Color? color;
 
-  /// This style for the Flutter fallback dialogs, with [family] when the
-  /// style has none.
+  /// This style as a Flutter [TextStyle], with [family] when the style has
+  /// none; null when nothing is set.
   TextStyle? toTextStyle(String? family) {
     final f = fontFamily ?? family;
     if (f == null && fontSize == null && fontWeight == null && color == null) {

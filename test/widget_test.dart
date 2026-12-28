@@ -3,129 +3,9 @@ import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 
 void main() {
-  group('CNSearchBar', () {
-    // Helper to build CNSearchBar with proper MediaQuery constraints
-    Widget buildSearchBarTest({
-      required Widget child,
-      Size screenSize = const Size(350, 600),
-    }) {
-      return MaterialApp(
-        home: MediaQuery(
-          data: MediaQueryData(size: screenSize),
-          child: Scaffold(body: child),
-        ),
-      );
-    }
-
-    testWidgets('renders with default placeholder when expanded', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        buildSearchBarTest(
-          child: const CNSearchBar(
-            expandable: false, // Always show expanded state
-            showCancelButton: false, // Avoid overflow
-          ),
-        ),
-      );
-
-      await tester.pump();
-      // Past `PlatformViewGuard`'s 500ms debug-mode debounce, which the
-      // expanded bar's glass container schedules; the first test in the
-      // process to mount one would otherwise end with that timer pending.
-      await tester.pump(const Duration(milliseconds: 600));
-
-      // Flutter fallback should show the text field
-      expect(find.byType(CupertinoTextField), findsOneWidget);
-    });
-
-    testWidgets('renders with custom placeholder when expanded', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        buildSearchBarTest(
-          child: const CNSearchBar(
-            placeholder: 'Find items...',
-            expandable: false,
-            showCancelButton: false,
-          ),
-        ),
-      );
-
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-
-      expect(find.byType(CupertinoTextField), findsOneWidget);
-    });
-
-    testWidgets('calls onChanged when text changes', (tester) async {
-      String? changedText;
-
-      await tester.pumpWidget(
-        buildSearchBarTest(
-          child: CNSearchBar(
-            expandable: false, // Always expanded for easier testing
-            showCancelButton: false,
-            onChanged: (text) => changedText = text,
-          ),
-        ),
-      );
-
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-
-      await tester.enterText(find.byType(CupertinoTextField), 'test query');
-      await tester.pump();
-
-      expect(changedText, 'test query');
-    });
-
-    testWidgets('calls onSubmitted when search is submitted', (tester) async {
-      String? submittedText;
-
-      await tester.pumpWidget(
-        buildSearchBarTest(
-          child: CNSearchBar(
-            expandable: false,
-            showCancelButton: false,
-            onSubmitted: (text) => submittedText = text,
-          ),
-        ),
-      );
-
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-
-      await tester.enterText(find.byType(CupertinoTextField), 'search term');
-      await tester.testTextInput.receiveAction(TextInputAction.search);
-      await tester.pump();
-
-      expect(submittedText, 'search term');
-    });
-
-    testWidgets('shows cancel button when expanded', (tester) async {
-      await tester.pumpWidget(
-        buildSearchBarTest(
-          screenSize: const Size(500, 600), // Wider to fit cancel button
-          child: const CNSearchBar(
-            expandable: false,
-            initiallyExpanded: true,
-            showCancelButton: true,
-            cancelText: 'Cancel',
-          ),
-        ),
-      );
-
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-
-      expect(find.text('Cancel'), findsOneWidget);
-    });
-  });
-
   group('CNSearchBarController', () {
     test('creates controller', () {
       final controller = CNSearchBarController();
@@ -139,76 +19,15 @@ void main() {
   });
 
   group('CNFloatingIsland', () {
-    testWidgets('renders collapsed content', (tester) async {
+    testWidgets('throws UnsupportedError off iOS', (tester) async {
       await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: CNFloatingIsland(
-              collapsed: Text('Collapsed'),
-              expanded: Text('Expanded'),
-            ),
-          ),
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: CNFloatingIsland(collapsed: Text('Collapsed')),
         ),
       );
-
-      expect(find.text('Collapsed'), findsOneWidget);
-    });
-
-    testWidgets('renders with custom position', (tester) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: CNFloatingIsland(
-              collapsed: Text('Bottom'),
-              position: CNFloatingIslandPosition.bottom,
-            ),
-          ),
-        ),
-      );
-
-      expect(find.text('Bottom'), findsOneWidget);
-    });
-
-    testWidgets('responds to tap callback', (tester) async {
-      var tapped = false;
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: CNFloatingIsland(
-              collapsed: const Text('Tap me'),
-              onTap: () => tapped = true,
-            ),
-          ),
-        ),
-      );
-
-      await tester.tap(find.byType(GestureDetector).first);
-      await tester.pump();
-
-      expect(tapped, true);
-    });
-
-    testWidgets('shows expanded content when isExpanded is true', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: CNFloatingIsland(
-              collapsed: Text('Collapsed'),
-              expanded: Text('Expanded Content'),
-              isExpanded: true,
-            ),
-          ),
-        ),
-      );
-
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-
-      expect(find.text('Expanded Content'), findsOneWidget);
-    });
+      expect(tester.takeException(), isUnsupportedError);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
 
   group('CNFloatingIslandController', () {
@@ -246,123 +65,32 @@ void main() {
   });
 
   group('CNGlassButtonGroup', () {
-    testWidgets('renders with CNButtonData list', (tester) async {
+    testWidgets('throws UnsupportedError off iOS and macOS', (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: CNGlassButtonGroup(
-              buttons: [
-                CNButtonData(label: 'Button 1'),
-                CNButtonData(label: 'Button 2'),
-              ],
-            ),
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: CNGlassButtonGroup(
+            buttons: [
+              CNButtonData(label: 'Button 1'),
+              CNButtonData(label: 'Button 2'),
+            ],
           ),
         ),
       );
+      expect(tester.takeException(), isUnsupportedError);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  });
 
-      await tester.pump();
-
-      expect(find.text('Button 1'), findsOneWidget);
-      expect(find.text('Button 2'), findsOneWidget);
-    });
-
-    testWidgets('renders icon buttons', (tester) async {
+  group('CNSwitch', () {
+    testWidgets('throws UnsupportedError off iOS and macOS', (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: CNGlassButtonGroup(
-              buttons: [
-                CNButtonData.icon(customIcon: Icons.home),
-                CNButtonData.icon(customIcon: Icons.settings),
-              ],
-            ),
-          ),
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: CNSwitch(value: true, onChanged: (_) {}),
         ),
       );
-
-      await tester.pump();
-
-      expect(find.byIcon(Icons.home), findsOneWidget);
-      expect(find.byIcon(Icons.settings), findsOneWidget);
-    });
-
-    testWidgets('triggers onPressed callback', (tester) async {
-      var button1Pressed = false;
-      var button2Pressed = false;
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: CNGlassButtonGroup(
-              buttons: [
-                CNButtonData(
-                  label: 'Button 1',
-                  onPressed: () => button1Pressed = true,
-                ),
-                CNButtonData(
-                  label: 'Button 2',
-                  onPressed: () => button2Pressed = true,
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-
-      await tester.pump();
-
-      await tester.tap(find.text('Button 1'));
-      await tester.pump();
-      expect(button1Pressed, true);
-      expect(button2Pressed, false);
-
-      await tester.tap(find.text('Button 2'));
-      await tester.pump();
-      expect(button2Pressed, true);
-    });
-
-    testWidgets('renders in vertical axis', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: CNGlassButtonGroup(
-              axis: Axis.vertical,
-              buttons: [
-                CNButtonData(label: 'Top'),
-                CNButtonData(label: 'Bottom'),
-              ],
-            ),
-          ),
-        ),
-      );
-
-      await tester.pump();
-
-      expect(find.text('Top'), findsOneWidget);
-      expect(find.text('Bottom'), findsOneWidget);
-    });
-
-    testWidgets('renders with custom spacing', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: CNGlassButtonGroup(
-              spacing: 16.0,
-              spacingForGlass: 50.0,
-              buttons: [
-                CNButtonData(label: 'A'),
-                CNButtonData(label: 'B'),
-              ],
-            ),
-          ),
-        ),
-      );
-
-      await tester.pump();
-
-      expect(find.text('A'), findsOneWidget);
-      expect(find.text('B'), findsOneWidget);
-    });
+      expect(tester.takeException(), isUnsupportedError);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
 
   group('LiquidGlassConfig', () {
@@ -631,88 +359,6 @@ void main() {
     });
   });
 
-  group('CNTabBar with search', () {
-    testWidgets('renders tab bar with search item (Flutter fallback)', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              height: 60,
-              child: CNTabBar(
-                items: [
-                  CNTabBarItem(label: 'Home', icon: CNSymbol('house')),
-                  CNTabBarItem(label: 'Settings', icon: CNSymbol('gear')),
-                ],
-                currentIndex: 0,
-                onTap: (_) {},
-                searchItem: CNTabBarSearchItem(
-                  placeholder: 'Search',
-                  onSearchChanged: (_) {},
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-
-      await tester.pump();
-
-      // On non-iOS platforms with search, custom fallback layout is rendered
-      // (not CupertinoTabBar, but a Row-based layout with search)
-      expect(find.byType(Row), findsWidgets);
-      // Should find the search icon (magnifyingglass)
-      expect(find.byType(GestureDetector), findsWidgets);
-    });
-
-    testWidgets('renders regular tab bar without search item', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: CNTabBar(
-              items: [
-                CNTabBarItem(label: 'Home', icon: CNSymbol('house')),
-                CNTabBarItem(label: 'Profile', icon: CNSymbol('person')),
-                CNTabBarItem(label: 'Settings', icon: CNSymbol('gear')),
-              ],
-              currentIndex: 0,
-              onTap: (_) {},
-            ),
-          ),
-        ),
-      );
-
-      await tester.pump();
-
-      expect(find.byType(CupertinoTabBar), findsOneWidget);
-    });
-
-    testWidgets('handles tab selection', (tester) async {
-      var selectedIndex = 0;
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: CNTabBar(
-              items: [
-                CNTabBarItem(label: 'Home', icon: CNSymbol('house')),
-                CNTabBarItem(label: 'Settings', icon: CNSymbol('gear')),
-              ],
-              currentIndex: selectedIndex,
-              onTap: (index) => selectedIndex = index,
-            ),
-          ),
-        ),
-      );
-
-      await tester.pump();
-
-      // The fallback CupertinoTabBar should be rendered
-      expect(find.byType(CupertinoTabBar), findsOneWidget);
-    });
-  });
-
   group('CNTabBarItem', () {
     test('creates item with SF Symbol', () {
       const icon = CNSymbol('house');
@@ -772,161 +418,47 @@ void main() {
     });
   });
 
-  group('CNTabBar iconSize', () {
-    // These tests exercise the Flutter fallback path (which is what runs
-    // in `flutter test` since UiKitView/AppKitView aren't available off-
-    // device). The fallback mirrors the native sizing precedence used in
-    // `_prepareCreationParams`, so it's the right place to assert that
-    // bar-level `iconSize` is honored across icon kinds — including the
-    // previously-broken `customIcon` path (Issue: customIcon ignored
-    // bar-level iconSize, was hardcoded to 25.0).
-    Finder iconWith(IconData data) =>
-        find.byWidgetPredicate((w) => w is Icon && w.icon == data);
-
-    Widget hostTabBar(CNTabBar tabBar) {
-      return CupertinoApp(
-        home: CupertinoPageScaffold(child: SafeArea(child: tabBar)),
-      );
-    }
-
-    // Drains `PlatformViewGuard`'s 500ms debug-mode debounce so the test
-    // doesn't fail with a "pending Timer after dispose" error when run in
-    // isolation. The guard is scheduled in `_CNTabBarState.initState`.
-    Future<void> drainPlatformViewGuard(WidgetTester tester) async {
-      await tester.pump(const Duration(milliseconds: 600));
-    }
-
-    testWidgets('bar-level iconSize sizes customIcon (unselected)', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        hostTabBar(
-          CNTabBar(
-            iconSize: 32.0,
-            items: const [
-              CNTabBarItem(label: 'Home', customIcon: CupertinoIcons.house),
-              CNTabBarItem(
-                label: 'Settings',
-                customIcon: CupertinoIcons.settings,
-              ),
-            ],
-            currentIndex: 0,
-            onTap: (_) {},
-          ),
-        ),
-      );
-      await tester.pump();
-
-      final homeIcon = tester.widget<Icon>(iconWith(CupertinoIcons.house));
-      final settingsIcon = tester.widget<Icon>(
-        iconWith(CupertinoIcons.settings),
-      );
-      expect(homeIcon.size, 32.0);
-      expect(settingsIcon.size, 32.0);
-
-      await drainPlatformViewGuard(tester);
-    });
-
-    testWidgets('bar-level iconSize sizes activeCustomIcon (selected)', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        hostTabBar(
-          CNTabBar(
-            iconSize: 28.0,
-            items: const [
-              CNTabBarItem(
-                label: 'Home',
-                customIcon: CupertinoIcons.house,
-                activeCustomIcon: CupertinoIcons.house_fill,
-              ),
-              CNTabBarItem(
-                label: 'Settings',
-                customIcon: CupertinoIcons.settings,
-              ),
-            ],
-            currentIndex: 0,
-            onTap: (_) {},
-          ),
-        ),
-      );
-      await tester.pump();
-
-      // Selected tab renders the active icon
-      final activeHome = tester.widget<Icon>(
-        iconWith(CupertinoIcons.house_fill),
-      );
-      expect(activeHome.size, 28.0);
-
-      await drainPlatformViewGuard(tester);
-    });
-
-    testWidgets('customIcon falls back to 25pt when iconSize unset', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        hostTabBar(
-          CNTabBar(
-            items: const [
-              CNTabBarItem(label: 'Home', customIcon: CupertinoIcons.house),
-              CNTabBarItem(
-                label: 'Settings',
-                customIcon: CupertinoIcons.settings,
-              ),
-            ],
-            currentIndex: 0,
-            onTap: (_) {},
-          ),
-        ),
-      );
-      await tester.pump();
-
-      final homeIcon = tester.widget<Icon>(iconWith(CupertinoIcons.house));
-      expect(homeIcon.size, 25.0);
-
-      await drainPlatformViewGuard(tester);
-    });
-  });
-
   group('ThemeHelper', () {
     Future<bool> isDarkUnder(
-      WidgetTester tester,
-      CupertinoThemeData theme,
-    ) async {
+      WidgetTester tester, {
+      Brightness? override,
+    }) async {
       tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
       addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
       late bool isDark;
+      final child = Builder(
+        builder: (context) {
+          isDark = ThemeHelper.isDark(context);
+          return const SizedBox();
+        },
+      );
       await tester.pumpWidget(
         CupertinoApp(
-          theme: theme,
-          home: Builder(
-            builder: (context) {
-              isDark = ThemeHelper.isDark(context);
-              return const SizedBox();
-            },
-          ),
+          home: override == null
+              ? child
+              : MediaQuery(
+                  data: MediaQueryData(platformBrightness: override),
+                  child: child,
+                ),
         ),
       );
       return isDark;
     }
 
-    // A CupertinoApp with no brightness follows the system. Reporting light
+    // With no override the brightness is the system's. Reporting light
     // here creates native glass views as .light in a dark app, and they fade
     // to dark on screen once the glass samples the dark backdrop.
-    testWidgets('follows the platform when the theme sets no brightness', (
+    testWidgets('follows the platform when nothing overrides it', (
       tester,
     ) async {
-      expect(await isDarkUnder(tester, const CupertinoThemeData()), isTrue);
+      expect(await isDarkUnder(tester), isTrue);
     });
 
-    testWidgets('an explicit theme brightness wins over the platform', (
+    testWidgets('a MediaQuery platformBrightness wins over the platform', (
       tester,
     ) async {
       expect(
-        await isDarkUnder(
-          tester,
-          const CupertinoThemeData(brightness: Brightness.light),
-        ),
+        await isDarkUnder(tester, override: Brightness.light),
         isFalse,
       );
     });

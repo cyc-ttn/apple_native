@@ -1,8 +1,7 @@
 import 'package:flutter/widgets.dart';
-import '../utils/version_detector.dart';
 import '../components/liquid_glass_container.dart';
 
-/// Liquid Glass effect variants for iOS 26+.
+/// Liquid Glass effect variants.
 enum CNGlassEffect {
   /// Regular glass effect with standard blur and transparency.
   ///
@@ -104,16 +103,16 @@ class LiquidGlassConfig {
 /// Text("Hello, World!")
 ///   .liquidGlass(
 ///     effect: CNGlassEffect.regular,
-///     tint: Colors.orange,
+///     tint: const Color(0xFFFF9500),
 ///     interactive: true,
 ///   )
 /// ```
 extension LiquidGlassExtension on Widget {
   /// Applies a Liquid Glass effect to this widget.
   ///
-  /// On iOS 26+ and macOS 26+, this wraps the widget in a native container
-  /// that applies the glass effect. On older versions or other platforms,
-  /// the widget is returned unchanged.
+  /// Wraps the widget in a native container that applies the glass effect:
+  /// a [LiquidGlassContainer], which throws [UnsupportedError] on any
+  /// platform but iOS and macOS.
   ///
   /// The [effect] determines the glass variant — [CNGlassEffect.regular] to
   /// frost the backdrop, [CNGlassEffect.clear] to let it through.
@@ -128,11 +127,6 @@ extension LiquidGlassExtension on Widget {
     Color? tint,
     bool interactive = false,
   }) {
-    // Only apply glass effect on iOS 26+ or macOS 26+
-    if (!PlatformVersion.supportsLiquidGlass) {
-      return this;
-    }
-
     return LiquidGlassContainer(
       config: LiquidGlassConfig(
         effect: effect,

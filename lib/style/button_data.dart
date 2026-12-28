@@ -240,7 +240,7 @@ class CNButtonDataConfig {
   /// Size for custom icons (when using `customIcon`).
   ///
   /// If null, defaults to 20.0 points.
-  /// This only affects custom icons from IconData (CupertinoIcons, Icons, etc.).
+  /// This only affects custom icons from [IconData].
   final double? customIconSize;
 
   /// Whether the button responds to user interaction.

@@ -1,194 +1,73 @@
-import 'dart:async';
+import 'package:apple_native/apple_native.dart';
+import 'package:flutter/widgets.dart';
 
-import 'package:cupertino_native_better/cupertino_native_better.dart';
-import 'package:flutter/cupertino.dart';
+import '../demo_page.dart';
 
-/// CNPageControl: one driving a PageView through its controller, a
-/// controlled one on a prominent background, a tinted one, many pages, and
-/// a disabled one, each with its page written next to it.
-///
-/// [autoCycle] turns the pages on a timer, so the page can be checked from
-/// screenshots without tapping (`PROBE=pagecontrol`).
-class PageControlDemoPage extends StatefulWidget {
-  const PageControlDemoPage({super.key, this.autoCycle = false});
+/// Demo of [CNPageControl] (iOS only): a default control that drives a
+/// [PageView], and a controlled one with its own colours.
+class PageControlDemo extends StatefulWidget {
+  /// Creates the demo.
+  const PageControlDemo({super.key});
 
-  /// Moves every control one page on every 1.5 s.
-  final bool autoCycle;
-
+  /// Creates the demo's state.
   @override
-  State<PageControlDemoPage> createState() => _PageControlDemoPageState();
+  State<PageControlDemo> createState() => _PageControlDemoState();
 }
 
-class _PageControlDemoPageState extends State<PageControlDemoPage> {
-  static const List<Color> _slides = <Color>[
-    CupertinoColors.systemBlue,
-    CupertinoColors.systemPurple,
-    CupertinoColors.systemPink,
-    CupertinoColors.systemOrange,
-    CupertinoColors.systemGreen,
-  ];
-
+/// Holds the page view's controller and the controlled page.
+class _PageControlDemoState extends State<PageControlDemo> {
+  /// The controller the default page control shares with the page view.
   final PageController _pages = PageController();
-  int _pageViewPage = 0;
-  int _prominent = 1;
-  int _tinted = 0;
-  int _many = 7;
-  bool _enabled = true;
-  Timer? _timer;
 
-  @override
-  void initState() {
-    super.initState();
-    if (widget.autoCycle) {
-      _timer = Timer.periodic(const Duration(milliseconds: 1500), (_) {
-        // The PageView moves, and its page control follows it.
-        final next = (_pageViewPage + 1) % _slides.length;
-        _pages.animateToPage(
-          next,
-          duration: const Duration(milliseconds: 400),
-          curve: Curves.easeInOut,
-        );
-        setState(() {
-          _prominent = (_prominent + 1) % 4;
-          _tinted = (_tinted + 1) % 6;
-          _many = (_many + 3) % 30;
-          _enabled = !_enabled;
-        });
-      });
-    }
-  }
+  /// The page last picked on the default control's dots.
+  int? _picked;
 
+  /// The page of the controlled page control.
+  int _page = 2;
+
+  /// Disposes the page controller.
   @override
   void dispose() {
-    _timer?.cancel();
     _pages.dispose();
     super.dispose();
   }
 
-  Widget _label(String title, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 20, bottom: 4),
-      child: Row(
-        children: [
-          Expanded(child: Text(title)),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 13,
-              color: CupertinoColors.secondaryLabel.resolveFrom(context),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
+  /// Builds the page.
   @override
   Widget build(BuildContext context) {
-    return CupertinoPageScaffold(
-      navigationBar: const CupertinoNavigationBar(middle: Text('Page Control')),
-      child: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-          children: [
-            _label(
-              'With a PageView',
-              'Page ${_pageViewPage + 1} of ${_slides.length}',
-            ),
-            SizedBox(
-              height: 140,
-              child: PageView(
-                controller: _pages,
-                onPageChanged: (p) => setState(() => _pageViewPage = p),
-                children: [
-                  for (var i = 0; i < _slides.length; i++)
-                    Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 4),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: _slides[i],
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Text(
-                        'Slide ${i + 1}',
-                        style: const TextStyle(
-                          color: CupertinoColors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            CNPageControl(
-              numberOfPages: _slides.length,
-              controller: _pages,
-              semanticLabel: 'Slides',
-            ),
-            _label('Prominent background', 'Page ${_prominent + 1} of 4'),
-            CNPageControl(
-              numberOfPages: 4,
-              currentPage: _prominent,
-              backgroundStyle: CNPageControlBackgroundStyle.prominent,
-              semanticLabel: 'Prominent',
-              onChanged: (p) => setState(() => _prominent = p),
-            ),
-            _label('With colors', 'Page ${_tinted + 1} of 6'),
-            CNPageControl(
-              numberOfPages: 6,
-              currentPage: _tinted,
-              pageIndicatorColor: CupertinoColors.systemPink.withValues(
-                alpha: 0.3,
-              ),
-              currentPageIndicatorColor: CupertinoColors.systemPink,
-              semanticLabel: 'Tinted',
-              onChanged: (p) => setState(() => _tinted = p),
-            ),
-            _label('Many pages, minimal', 'Page ${_many + 1} of 30'),
-            CNPageControl(
-              numberOfPages: 30,
-              currentPage: _many,
-              backgroundStyle: CNPageControlBackgroundStyle.minimal,
-              semanticLabel: 'Many pages',
-              onChanged: (p) => setState(() => _many = p),
-            ),
-            _label('Disabled', 'Page 2 of 5'),
-            const CNPageControl(
-              numberOfPages: 5,
-              currentPage: 1,
-              enabled: false,
-              backgroundStyle: CNPageControlBackgroundStyle.prominent,
-              semanticLabel: 'Disabled',
-            ),
-            if (widget.autoCycle) ...[
-              _label('Enabled changes', _enabled ? 'enabled' : 'disabled'),
-              CNPageControl(
-                numberOfPages: 4,
-                currentPage: _prominent,
-                enabled: _enabled,
-                backgroundStyle: CNPageControlBackgroundStyle.prominent,
-                semanticLabel: 'Toggled',
-                onChanged: (p) => setState(() => _prominent = p),
-              ),
-            ],
-            _label('In a Row', 'sized to its dots'),
-            Row(
-              children: [
-                const Text('Step'),
-                const Spacer(),
-                CNPageControl(
-                  numberOfPages: 3,
-                  currentPage: _prominent % 3,
-                  backgroundStyle: CNPageControlBackgroundStyle.prominent,
-                  semanticLabel: 'Step',
-                  onChanged: (p) => setState(() => _prominent = p),
+    return DemoPage(
+      title: 'CNPageControl',
+      children: [
+        const DemoLabel('Default: follows and drives a PageView'),
+        SizedBox(
+          height: 120,
+          child: PageView(
+            controller: _pages,
+            children: [
+              for (var i = 0; i < 4; i++)
+                ColoredBox(
+                  color: const Color(0x33808080),
+                  child: Center(child: Text('Page $i')),
                 ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
+        CNPageControl(
+          numberOfPages: 4,
+          controller: _pages,
+          onChanged: (page) => setState(() => _picked = page),
+        ),
+        Text('onChanged: $_picked'),
+        const DemoLabel('Controlled, prominent background, coloured'),
+        CNPageControl(
+          numberOfPages: 5,
+          currentPage: _page,
+          backgroundStyle: CNPageControlBackgroundStyle.prominent,
+          currentPageIndicatorColor: demoAccent,
+          onChanged: (page) => setState(() => _page = page),
+        ),
+        Text('currentPage: $_page'),
+      ],
     );
   }
 }

@@ -1,6 +1,6 @@
-import 'package:cupertino_native_better/components/toolbar.dart'
+import 'package:apple_native/components/toolbar.dart'
     show debugResetCNToolbarWindow, debugResolveToolbarItemIds;
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -96,16 +96,18 @@ class _HostState extends State<_Host> {
   ];
 
   @override
-  Widget build(BuildContext context) => CupertinoApp(
-    theme: CupertinoThemeData(brightness: brightness),
-    home: TickerMode(
-      enabled: tickers,
-      child: Column(
-        children: [
-          const Expanded(child: SizedBox()),
-          if (showToolbar)
-            CNToolbar(title: title, subtitle: '3 unread', items: items),
-        ],
+  Widget build(BuildContext context) => MediaQuery(
+    data: MediaQueryData(platformBrightness: brightness ?? Brightness.light),
+    child: CupertinoApp(
+      home: TickerMode(
+        enabled: tickers,
+        child: Column(
+          children: [
+            const Expanded(child: SizedBox()),
+            if (showToolbar)
+              CNToolbar(title: title, subtitle: '3 unread', items: items),
+          ],
+        ),
       ),
     ),
   );
@@ -282,7 +284,7 @@ void main() {
       );
     }, variant: macOS);
 
-    testWidgets('a dark theme makes the window dark', (tester) async {
+    testWidgets('a dark system makes the window dark', (tester) async {
       final key = await pump(tester);
       key.currentState!.update(
         () => key.currentState!.brightness = Brightness.dark,
@@ -511,33 +513,18 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       },
       variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-      // The native path needs PlatformVersion's real platform: a Mac.
-      skip: !PlatformVersion.shouldUseNativeControls,
     );
 
     testWidgets(
-      'the Flutter toolbar where there is no native one',
+      'throws UnsupportedError off iOS and macOS',
       (tester) async {
-        final log = <String>[];
-        await tester.pumpWidget(_Host(log: log));
-        await tester.pumpAndSettle();
-        expect(find.byType(UiKitView), findsNothing);
-        expect(tester.getSize(find.byType(CNToolbar)).height, 44);
-        // Buttons by their labels; the search and sidebar items are left out,
-        // as on iOS.
-        expect(find.bySemanticsLabel('New Message'), findsOneWidget);
-        expect(find.bySemanticsLabel('Search'), findsNothing);
-        await tester.tap(find.bySemanticsLabel('New Message'));
-        await tester.tap(find.bySemanticsLabel('Back'));
-        await tester.pump();
-        expect(log, ['compose', 'back']);
-        expect(
-          find.byType(CupertinoSlidingSegmentedControl<int>),
-          findsOneWidget,
+        await tester.pumpWidget(
+          const Directionality(
+            textDirection: TextDirection.ltr,
+            child: CNToolbar(title: 'Inbox', items: []),
+          ),
         );
-        expect(find.text('3'), findsOneWidget, reason: 'the badge');
-        // CNIcon's platform view guard.
-        await tester.pump(const Duration(seconds: 1));
+        expect(tester.takeException(), isUnsupportedError);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.android),
     );

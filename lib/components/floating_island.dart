@@ -1,14 +1,12 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../channel/params.dart';
-import '../style/glass_effect.dart';
 import '../utils/modal_hide_mixin.dart';
 import '../utils/optional_method_call.dart';
+import '../utils/platform_guard.dart';
 import '../utils/theme_helper.dart';
-import '../utils/version_detector.dart';
-import 'liquid_glass_container.dart';
 
 /// Position for the floating island.
 enum CNFloatingIslandPosition {
@@ -76,16 +74,15 @@ class CNFloatingIslandController {
 /// smooth spring animations. It's perfect for notifications, music controls,
 /// or any floating UI element.
 ///
-/// On iOS 26+ the pill is a native Liquid Glass view. macOS has no
-/// counterpart, so there, as on older iOS and other platforms, it is drawn
-/// in Flutter.
+/// The pill is a native Liquid Glass view on iOS. macOS has no counterpart:
+/// there, as on every other platform, it throws [UnsupportedError].
 ///
 /// Example:
 /// ```dart
 /// CNFloatingIsland(
 ///   collapsed: Row(
 ///     children: [
-///       Icon(Icons.music_note),
+///       CNIcon(symbol: CNSymbol('music.note')),
 ///       SizedBox(width: 8),
 ///       Text('Now Playing'),
 ///     ],
@@ -166,7 +163,8 @@ class CNFloatingIsland extends StatefulWidget {
   /// Tint color for the glass effect.
   final Color? tint;
 
-  /// Duration of the expand/collapse animation.
+  /// Unused: the native island animates with [springDamping] and
+  /// [springResponse].
   final Duration animationDuration;
 
   /// Spring damping for the animation (0.0 - 1.0).
@@ -186,7 +184,7 @@ class CNFloatingIsland extends StatefulWidget {
   /// the iOS hybrid-composition z-order bleed (Issue #53) where a host-page
   /// CN-widget's pixels leak through a sheet that also contains a CN-widget.
   /// Requires `CNTabBarRouteObserver()` to be registered in the app's
-  /// `navigatorObservers`. No effect on iOS < 26 / non-iOS (Flutter fallback).
+  /// `navigatorObservers`.
   ///
   /// When false, the native view stays while a modal (a dialog, popup or
   /// sheet) is up, and its Liquid Glass glow is clipped to the view's bounds
@@ -200,7 +198,6 @@ class CNFloatingIsland extends StatefulWidget {
 
 class _CNFloatingIslandState extends State<CNFloatingIsland>
     with
-        SingleTickerProviderStateMixin,
         ModalHideMixin<CNFloatingIsland>,
         HaloContainmentMixin<CNFloatingIsland> {
   @override
@@ -208,9 +205,6 @@ class _CNFloatingIslandState extends State<CNFloatingIsland>
 
   @override
   MethodChannel? get platformViewChannel => _controller._channel;
-
-  late AnimationController _animationController;
-  late Animation<double> _expandAnimation;
 
   CNFloatingIslandController? _internalController;
   bool _isExpanded = false;
@@ -235,17 +229,6 @@ class _CNFloatingIslandState extends State<CNFloatingIsland>
   void initState() {
     super.initState();
     _isExpanded = widget.isExpanded;
-
-    _animationController = AnimationController(
-      vsync: this,
-      duration: widget.animationDuration,
-    );
-
-    _setupAnimations();
-
-    if (_isExpanded) {
-      _animationController.value = 1.0;
-    }
   }
 
   @override
@@ -269,14 +252,6 @@ class _CNFloatingIslandState extends State<CNFloatingIsland>
     }
   }
 
-  void _setupAnimations() {
-    _expandAnimation = CurvedAnimation(
-      parent: _animationController,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeInCubic,
-    );
-  }
-
   @override
   void didUpdateWidget(CNFloatingIsland oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -296,15 +271,10 @@ class _CNFloatingIslandState extends State<CNFloatingIsland>
             .catchError((_) {});
       }
     }
-
-    if (widget.animationDuration != oldWidget.animationDuration) {
-      _animationController.duration = widget.animationDuration;
-    }
   }
 
   @override
   void dispose() {
-    _animationController.dispose();
     _controller._detach();
     super.dispose();
   }
@@ -348,35 +318,13 @@ class _CNFloatingIslandState extends State<CNFloatingIsland>
         _controller._setExpandedState(expanded);
         widget.onExpandStateChanged?.call(expanded);
       }
-
-      if (expanded) {
-        _animationController.forward();
-      } else {
-        _animationController.reverse();
-      }
     }
-  }
-
-  void _onTap() {
-    widget.onTap?.call();
   }
 
   @override
   Widget build(BuildContext context) {
-    // The native island is an iOS 26 view. macOS has no counterpart, so it
-    // gets the Flutter island.
-    final shouldUseNative =
-        defaultTargetPlatform == TargetPlatform.iOS &&
-        PlatformVersion.shouldUseNativeGlass;
+    requireApplePlatform('CNFloatingIsland', macOS: false);
 
-    if (shouldUseNative) {
-      return _buildNativeFloatingIsland(context);
-    }
-
-    return _buildFlutterFloatingIsland(context);
-  }
-
-  Widget _buildNativeFloatingIsland(BuildContext context) {
     // Mirror the live build's outer envelope (Padding(margin) + Align)
     // exactly so the surrounding layout doesn't shift when the native
     // view is hidden for a modal. The live build's Padding + Align
@@ -438,57 +386,6 @@ class _CNFloatingIslandState extends State<CNFloatingIsland>
     if (ch == null || mapEquals(config, _lastNativeConfig)) return;
     _lastNativeConfig = config;
     ch.invokeOptionalMethod('setConfig', config).catchError((_) {});
-  }
-
-  Widget _buildFlutterFloatingIsland(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final maxWidth = constraints.maxWidth - widget.margin.horizontal;
-        final collapsedWidth = widget.collapsedWidth ?? 160;
-        final expandedWidth = widget.expandedWidth ?? maxWidth;
-        final expandedHeight = widget.expandedHeight ?? 200;
-
-        return AnimatedBuilder(
-          animation: _expandAnimation,
-          builder: (context, child) {
-            final currentWidth =
-                collapsedWidth +
-                (expandedWidth - collapsedWidth) * _expandAnimation.value;
-            final currentHeight =
-                widget.collapsedHeight +
-                (expandedHeight - widget.collapsedHeight) *
-                    _expandAnimation.value;
-            final currentRadius =
-                _effectiveCornerRadius +
-                (24 - _effectiveCornerRadius) * _expandAnimation.value;
-
-            return _buildPositionedContainer(
-              child: GestureDetector(
-                onTap: _onTap,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 50),
-                  width: currentWidth,
-                  height: currentHeight,
-                  child: LiquidGlassContainer(
-                    config: LiquidGlassConfig(
-                      effect: CNGlassEffect.regular,
-                      shape: CNGlassEffectShape.rect,
-                      cornerRadius: currentRadius,
-                      tint: widget.tint,
-                      interactive: true,
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(currentRadius),
-                      child: _buildContent(),
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
   }
 
   Widget _buildPositionedContainer({required Widget child}) {

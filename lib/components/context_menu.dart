@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../utils/native_context_menu.dart';
+import '../utils/platform_guard.dart';
 import '../utils/theme_helper.dart';
 import 'popup_menu_button.dart';
 
@@ -24,15 +25,12 @@ import 'popup_menu_button.dart';
 ///   as every context menu on the Mac does. SF Symbol icons stay visible on
 ///   macOS 27, which otherwise hides menu item images. Destructive items are
 ///   drawn in the system red.
-/// - **iOS 17.4+**: a long press opens the system `UIMenu` from the point
-///   that was pressed (a secondary click with a pointer does too), with
-///   Liquid Glass on iOS 26. Below iOS 17.4, which cannot open a menu
-///   without a touch on its own button, the menu is shown as a
-///   `CupertinoActionSheet`. With [showsPreview] (any iOS) the long press
-///   instead lifts a preview of the child above the dimmed screen, as a
-///   system context menu does.
-/// - **Other platforms**: the `CupertinoActionSheet` fallback of
-///   [CNPopupMenuButton], opened by a long press or a secondary click.
+/// - **iOS**: a long press opens the system `UIMenu` from the point that
+///   was pressed (a secondary click with a pointer does too), with Liquid
+///   Glass. With [showsPreview] the long press instead lifts a preview of
+///   the child above the dimmed screen, as a system context menu does.
+///
+/// Throws [UnsupportedError] on any platform but iOS and macOS.
 ///
 /// ```dart
 /// CNContextMenu(
@@ -124,9 +122,7 @@ class CNContextMenuState extends State<CNContextMenu> {
   bool? _lastIsDark;
 
   bool get _wantsPreview =>
-      widget.showsPreview &&
-      !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.iOS;
+      widget.showsPreview && defaultTargetPlatform == TargetPlatform.iOS;
 
   @override
   void didUpdateWidget(covariant CNContextMenu oldWidget) {
@@ -251,12 +247,9 @@ class CNContextMenuState extends State<CNContextMenu> {
 
   @override
   Widget build(BuildContext context) {
+    requireApplePlatform('CNContextMenu');
     if (!widget.enabled || widget.items.isEmpty) return widget.child;
-    final platform = defaultTargetPlatform;
-    final isDesktop =
-        platform == TargetPlatform.macOS ||
-        platform == TargetPlatform.windows ||
-        platform == TargetPlatform.linux;
+    final isMac = defaultTargetPlatform == TargetPlatform.macOS;
 
     return Semantics(
       onLongPress: () => showMenu(),
@@ -272,9 +265,9 @@ class CNContextMenuState extends State<CNContextMenu> {
                         showMenu(globalPosition: d.globalPosition),
               ),
           // A long press is the touch gesture for a context menu; with a
-          // mouse it is not, so desktops leave it to the child. With a
+          // mouse it is not, so macOS leaves it to the child. With a
           // preview, the native view over the child takes the long press.
-          if (!isDesktop && !_wantsPreview)
+          if (!isMac && !_wantsPreview)
             LongPressGestureRecognizer:
                 GestureRecognizerFactoryWithHandlers<
                   LongPressGestureRecognizer
@@ -282,7 +275,7 @@ class CNContextMenuState extends State<CNContextMenu> {
                   () => LongPressGestureRecognizer(debugOwner: this),
                   (l) => l.onLongPressStart = _onLongPress,
                 ),
-          if (platform == TargetPlatform.macOS)
+          if (isMac)
             ControlClickGestureRecognizer:
                 GestureRecognizerFactoryWithHandlers<
                   ControlClickGestureRecognizer

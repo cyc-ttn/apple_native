@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../style/native_list.dart';
 import '../style/sf_symbol.dart';
 import '../utils/list_item_encoder.dart';
+import '../utils/platform_guard.dart';
 
 /// A resting height of a [CNNativeSheet].
 ///
@@ -20,8 +21,8 @@ class CNSheetDetent {
 
   /// Only the tab bar: a sheet with more than one [CNSheetPage] shrinks to
   /// its tab bar, as Find My's does. Approaching this height the page fades
-  /// out and the tab bar settles in the middle of the sheet; on iOS 26 and
-  /// later the sheet is drawn as a glass capsule here. A single-page sheet,
+  /// out and the tab bar settles in the middle of the sheet, which is drawn
+  /// as a glass capsule here. A single-page sheet,
   /// which has no tab bar, shows only the top of its page.
   static const collapsed = CNSheetDetent._('collapsed');
 
@@ -105,8 +106,8 @@ class CNSheetPage {
 /// app behind it stays undimmed and keeps receiving touches, so a map
 /// behind a small or medium sheet can still be panned. With
 /// `dismissible: false` the sheet never closes by dragging, as in apps
-/// whose main screen is a map with a sheet over it. On iOS 26 the sheet is
-/// Liquid Glass at its partial heights.
+/// whose main screen is a map with a sheet over it. The sheet is Liquid
+/// Glass at its partial heights.
 ///
 /// The content is native, built from [CNSheetPage]s: a title, navigation
 /// bar buttons and a list of [CNListItem]s per page, and a tab bar inside
@@ -126,8 +127,7 @@ class CNSheetPage {
 /// call `onDismissed`. A sheet that is not dismissible stays until [dismiss].
 /// The Flutter app beside the inspector stays usable.
 ///
-/// iOS 17 and later, and macOS. Elsewhere [show] does nothing and returns
-/// false.
+/// [show] throws [UnsupportedError] on any platform but iOS and macOS.
 ///
 /// ```dart
 /// await CNNativeSheet.show(
@@ -193,14 +193,10 @@ class CNNativeSheet {
     void Function(int page, String id)? onButtonTap,
     VoidCallback? onDismissed,
   }) async {
+    requireApplePlatform('CNNativeSheet');
     assert(pages.isNotEmpty && detents.isNotEmpty);
     assert(initialDetent == null || detents.contains(initialDetent));
     assert(undimmedDetent == null || detents.contains(undimmedDetent));
-    if (kIsWeb ||
-        (defaultTargetPlatform != TargetPlatform.iOS &&
-            defaultTargetPlatform != TargetPlatform.macOS)) {
-      return false;
-    }
 
     _detents = List.unmodifiable(detents);
     _onDetentChanged = onDetentChanged;

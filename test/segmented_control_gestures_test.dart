@@ -4,7 +4,7 @@
 
 import 'dart:io' show Platform;
 
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -89,4 +89,20 @@ void main() {
       skip: _notOnMac,
     );
   }
+
+  testWidgets('throws UnsupportedError off iOS and macOS', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: CNSegmentedControl(
+          labels: const ['One', 'Two'],
+          selectedIndex: 0,
+          onValueChanged: (_) {},
+        ),
+      ),
+    );
+    expect(tester.takeException(), isUnsupportedError);
+    debugDefaultTargetPlatformOverride = null;
+  });
 }

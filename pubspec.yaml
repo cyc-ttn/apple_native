@@ -1,10 +1,7 @@
-name: cupertino_native_better
+name: apple_native
 description: "The real iOS 26 and iOS 27 Liquid Glass controls in Flutter: native tab bars, buttons, menus, sliders, switches, alerts and sheets, with Cupertino fallbacks."
 version: 2.7.0
-homepage: https://github.com/gunumdogdu/cupertino_native_better
-repository: https://github.com/gunumdogdu/cupertino_native_better
-issue_tracker: https://github.com/gunumdogdu/cupertino_native_better/issues
-documentation: https://gunumdogdu.com/docs
+publish_to: none
 
 topics:
   - ios
@@ -26,8 +23,8 @@ screenshots:
     path: screenshots/iphone_duo.gif
 
 environment:
-  sdk: ^3.9.0
-  flutter: '>=3.3.0'
+  sdk: ^3.14.0
+  flutter: '>=3.50.0'
 
 dependencies:
   flutter:

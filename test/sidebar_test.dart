@@ -1,4 +1,4 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -220,9 +220,10 @@ void main() {
   });
 
   group('CNSidebar elsewhere', () {
-    testWidgets('Android: a CNTabRail sidebar with every row, no headers', (
+    testWidgets('iOS: a CNTabRail sidebar with every row, no headers', (
       tester,
     ) async {
+      mockNative(tester, 'CNTabRail');
       final key = GlobalKey<_HostState>();
       await tester.pumpWidget(_Host(key: key));
       final rail = tester.widget<CNTabRail>(find.byType(CNTabRail));
@@ -233,9 +234,15 @@ void main() {
       expect(find.text('Smart Mailboxes'), findsNothing);
       expect(find.byType(AppKitView), findsNothing);
 
-      await tester.tap(find.text('Today'));
+      rail.onTap(2);
       await tester.pump(const Duration(seconds: 1));
       expect(key.currentState!.picked, [2]);
+      await tester.pumpWidget(const SizedBox());
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('Android: throws UnsupportedError', (tester) async {
+      await tester.pumpWidget(const _Host());
+      expect(tester.takeException(), isUnsupportedError);
     }, variant: android);
   });
 

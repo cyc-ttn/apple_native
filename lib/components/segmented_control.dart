@@ -1,27 +1,26 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../channel/params.dart';
 import '../style/sf_symbol.dart';
 import '../utils/layout_direction.dart';
 import '../utils/modal_hide_mixin.dart';
 import '../utils/optional_method_call.dart';
-import '../utils/version_detector.dart';
+import '../utils/platform_guard.dart';
 import '../utils/theme_helper.dart';
 
-/// A Cupertino-native segmented control.
+/// The system segmented control.
 ///
-/// Embeds a native `UISegmentedControl` on iOS 26+ and an
-/// `NSSegmentedControl` on every macOS. Below iOS 26 and on other platforms
-/// it is a [CupertinoSegmentedControl].
+/// Embeds a native `UISegmentedControl` on iOS and an `NSSegmentedControl`
+/// on macOS. Throws [UnsupportedError] on any other platform.
 ///
 /// The control fills the width it is given, with equal segments, unless
 /// [shrinkWrap] is set; that holds on iOS and macOS alike. On macOS the
 /// control keeps the system height and is centred in [height].
 class CNSegmentedControl extends StatefulWidget {
-  /// Creates a Cupertino-native segmented control.
+  /// Creates a native segmented control.
   const CNSegmentedControl({
     super.key,
     required this.labels,
@@ -61,7 +60,7 @@ class CNSegmentedControl extends StatefulWidget {
   /// Whether the control is interactive.
   final bool enabled;
 
-  /// Accent/tint color used for the control.
+  /// Accent/tint color used for the control. Null keeps the system's.
   final Color? color;
 
   /// Control height.
@@ -92,7 +91,7 @@ class CNSegmentedControl extends StatefulWidget {
   /// while a modal sheet is presented above this widget's host route. Fixes
   /// the iOS hybrid-composition z-order bleed (Issue #53). Requires
   /// `CNTabBarRouteObserver()` to be registered in the app's
-  /// `navigatorObservers`. No effect on iOS < 26 / non-iOS (Flutter fallback).
+  /// `navigatorObservers`. No effect on macOS.
   final bool autoHideOnModal;
 
   /// What VoiceOver reads for the control as a whole, e.g. `'Appearance'`.
@@ -191,39 +190,7 @@ class _CNSegmentedControlState extends State<CNSegmentedControl>
 
   @override
   Widget build(BuildContext context) {
-    // Check if we should use native platform view
-    final isIOSOrMacOS =
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-    final shouldUseNative =
-        isIOSOrMacOS && PlatformVersion.shouldUseNativeControls;
-
-    // Fallback to Flutter widgets for non-Apple platforms and iOS < 26
-    if (!shouldUseNative) {
-      // For non-Apple platforms and iOS < 26, use CupertinoSegmentedControl
-      return _labelled(
-        SizedBox(
-          height: widget.height,
-          child: CupertinoSegmentedControl<int>(
-            // The default, primaryContrastingColor, is white in a dark theme too.
-            unselectedColor: CupertinoColors.systemBackground.resolveFrom(
-              context,
-            ),
-            children: {
-              for (var i = 0; i < widget.labels.length; i++)
-                i: Text(
-                  widget.labels[i],
-                  style: _fallbackLabelStyle(i == widget.selectedIndex),
-                ),
-            },
-            groupValue: widget.selectedIndex,
-            onValueChanged: widget.enabled
-                ? (i) => widget.onValueChanged(i)
-                : (_) {},
-          ),
-        ),
-      );
-    }
+    requireApplePlatform('CNSegmentedControl');
 
     // Placeholder width MUST mirror the live build's footprint:
     //   - shrinkWrap path renders inside a Center{SizedBox(width: _intrinsicWidth)},
@@ -364,31 +331,6 @@ class _CNSegmentedControlState extends State<CNSegmentedControl>
     'selectedColor': ?resolveColorToArgb(widget.selectedLabelColor, context),
   };
 
-  /// The label style of the fallback control's titles.
-  TextStyle? _fallbackLabelStyle(bool selected) {
-    final family = selected
-        ? widget.selectedLabelFontFamily ?? widget.labelFontFamily
-        : widget.labelFontFamily;
-    final weight = selected
-        ? widget.selectedLabelFontWeight ?? widget.labelFontWeight
-        : widget.labelFontWeight;
-    final color = selected
-        ? widget.selectedLabelColor ?? widget.labelColor
-        : widget.labelColor;
-    if (family == null &&
-        weight == null &&
-        color == null &&
-        widget.labelFontSize == null) {
-      return null;
-    }
-    return TextStyle(
-      fontFamily: family,
-      fontSize: widget.labelFontSize,
-      fontWeight: weight,
-      color: color,
-    );
-  }
-
   void _cacheCurrentProps() {
     _lastItemsKey = _itemsKey(context);
     _lastLabelStyle = _labelStyle(context);
@@ -398,13 +340,6 @@ class _CNSegmentedControlState extends State<CNSegmentedControl>
     _lastIsDark = _isDark;
     _lastTint = resolveColorToArgb(widget.color, context);
     _lastSemanticLabel = widget.semanticLabel;
-  }
-
-  /// Names the fallback control with [CNSegmentedControl.semanticLabel].
-  Widget _labelled(Widget child) {
-    final label = widget.semanticLabel;
-    if (label == null) return child;
-    return Semantics(container: true, label: label, child: child);
   }
 
   Future<void> _syncPropsToNativeIfNeeded() async {

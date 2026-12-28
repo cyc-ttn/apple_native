@@ -1,18 +1,17 @@
-/// Native Cupertino button component with Liquid Glass support.
+/// Native button component with Liquid Glass support.
 ///
 /// This library provides [CNButton], a Flutter widget that renders native
-/// iOS/macOS buttons with full support for Liquid Glass effects on iOS 26+.
+/// iOS/macOS buttons with full support for Liquid Glass effects.
 ///
 /// {@category Components}
 library;
 
 import 'dart:math' as math;
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../channel/params.dart';
 import '../style/button_style.dart';
@@ -21,9 +20,8 @@ import '../style/sf_symbol.dart';
 import '../utils/icon_renderer.dart';
 import '../utils/modal_hide_mixin.dart';
 import '../utils/theme_helper.dart';
-import '../utils/version_detector.dart';
 import '../utils/optional_method_call.dart';
-import 'icon.dart';
+import '../utils/platform_guard.dart';
 
 /// Configuration for CNButton with default values.
 class CNButtonConfig {
@@ -66,7 +64,7 @@ class CNButtonConfig {
   /// be combined into a single unified Liquid Glass effect. This is useful
   /// for creating grouped button effects that appear as one cohesive shape.
   ///
-  /// Only applies on iOS 26+ and macOS 26+ when using glass styles.
+  /// Only applies when using glass styles.
   final String? glassEffectUnionId;
 
   /// Optional ID for glass effect morphing transitions.
@@ -75,7 +73,7 @@ class CNButtonConfig {
   /// glass effect container, it will morph into/out of other buttons with
   /// the same ID or nearby buttons. This enables smooth transitions.
   ///
-  /// Only applies on iOS 26+ and macOS 26+ when using glass styles.
+  /// Only applies when using glass styles.
   final String? glassEffectId;
 
   /// Whether to make the glass effect interactive.
@@ -84,7 +82,7 @@ class CNButtonConfig {
   /// in real time, providing the same responsive reactions that glass
   /// provides to standard buttons.
   ///
-  /// Only applies on iOS 26+ and macOS 26+ when using glass styles.
+  /// Only applies when using glass styles.
   final bool glassEffectInteractive;
 
   /// Maximum number of lines for button text.
@@ -96,7 +94,7 @@ class CNButtonConfig {
   /// Size for custom icons (when using `customIcon`).
   ///
   /// If null, defaults to 20.0 points.
-  /// This only affects custom icons from IconData (CupertinoIcons, Icons, etc.).
+  /// This only affects custom icons from [IconData].
   /// For SF Symbols, use [CNSymbol.size]. For image assets, use [CNImageAsset.size].
   final double? customIconSize;
 
@@ -202,18 +200,16 @@ class CNButtonConfig {
   });
 }
 
-/// A Cupertino-native push button.
+/// A native push button.
 ///
-/// Embeds a native UIButton on iOS 26+ and an NSButton on every macOS for
-/// authentic visuals and behavior. Falls back to [CupertinoButton] on iOS
-/// before 26 and on other platforms.
+/// Embeds a native UIButton on iOS and an NSButton on macOS for authentic
+/// visuals and behavior. Throws [UnsupportedError] on any platform but iOS
+/// and macOS.
 ///
 /// All buttons are round by default: an icon-only button is a circle, a
 /// button with a label a capsule. Use [config] to customize appearance.
 ///
-/// On macOS the glass styles use the system's glass bezel from macOS 26;
-/// before that every style but [CNButtonStyle.plain] is a standard push
-/// button, filled with [tint] for the prominent styles.
+/// On macOS the glass styles use the system's glass bezel.
 class CNButton extends StatefulWidget {
   /// Creates a text button variant of [CNButton].
   ///
@@ -268,7 +264,7 @@ class CNButton extends StatefulWidget {
   /// Priority: [imageAsset] > [customIcon] > [icon]
   final CNSymbol? icon;
 
-  /// Optional custom icon from CupertinoIcons, Icons, or any IconData.
+  /// Optional custom icon from any [IconData].
   /// If provided, this takes precedence over [icon] but not [imageAsset].
   final IconData? customIcon;
 
@@ -282,7 +278,7 @@ class CNButton extends StatefulWidget {
   /// Whether the control is interactive and tappable.
   final bool enabled;
 
-  /// Accent/tint color.
+  /// Accent/tint color. Null keeps the native button's own colour.
   final Color? tint;
 
   /// Optional badge count to display on icon buttons.
@@ -300,7 +296,7 @@ class CNButton extends StatefulWidget {
   /// iOS hybrid-composition z-order bleed (Issue #53) where a host-page
   /// CNButton's pixels leak through a sheet that also contains a CN-widget.
   /// Requires `CNTabBarRouteObserver()` to be registered in the app's
-  /// `navigatorObservers`. No effect on iOS < 26 / non-iOS (Flutter fallback).
+  /// `navigatorObservers`.
   ///
   /// When false, the native view stays while a modal (a dialog, popup or
   /// sheet) is up, and its Liquid Glass glow is clipped to the view's bounds
@@ -463,18 +459,7 @@ class _CNButtonState extends State<CNButton>
 
   bool get _isDark => ThemeHelper.isDark(context);
 
-  /// Regular and clear glass resolve their content foreground from the
-  /// material's automatic appearance, so no accent fallback is applied.
-  /// Other styles keep the primary fallback.
-  Color? get _effectiveTint {
-    final tint = widget.tint;
-    if (tint != null ||
-        (widget.config.style != CNButtonStyle.glass &&
-            widget.config.style != CNButtonStyle.clearGlass)) {
-      return tint ?? ThemeHelper.getPrimaryColor(context);
-    }
-    return null;
-  }
+  Color? get _effectiveTint => widget.tint;
 
   @override
   void dispose() {
@@ -497,25 +482,7 @@ class _CNButtonState extends State<CNButton>
 
   @override
   Widget build(BuildContext context) {
-    // Check if we should use native platform view
-    final isIOSOrMacOS =
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-    // An NSButton on every macOS (its glass bezel needs macOS 26), a
-    // UIButton on iOS 26+.
-    final shouldUseNative =
-        isIOSOrMacOS && PlatformVersion.shouldUseNativeControls;
-
-    // Fallback to Flutter implementation for non-iOS/macOS or iOS < 26
-    if (!shouldUseNative) {
-      // For non-iOS/macOS, use Material design fallback
-      if (!isIOSOrMacOS) {
-        return _buildMaterialFallback(context);
-      }
-
-      // For iOS < 26, use Cupertino widgets
-      return _buildCupertinoFallback(context);
-    }
+    requireApplePlatform('CNButton');
 
     // Priority: imageAsset > customIcon > icon
 
@@ -1278,7 +1245,7 @@ class _CNButtonState extends State<CNButton>
           }
         }
       } else {
-        // Fallback to SF Symbol
+        // Otherwise the SF Symbol
         // Check if any SF Symbol properties changed OR if we switched from another icon type
         bool hasChanges = false;
 
@@ -1364,7 +1331,7 @@ class _CNButtonState extends State<CNButton>
       await ch.invokeMethod('setBrightness', {'isDark': isDark});
       _lastIsDark = isDark;
     }
-    // Also propagate theme-driven tint changes (e.g., accent color changes)
+    // Also propagate tint changes
     if (_lastTint != tint) {
       // A tint set back to null resets the native one.
       await ch.invokeMethod(
@@ -1383,469 +1350,5 @@ class _CNButtonState extends State<CNButton>
     try {
       await ch.invokeMethod('setPressed', {'pressed': pressed});
     } catch (_) {}
-  }
-
-  Widget _buildCupertinoFallback(BuildContext context) {
-    // For iOS < 26, use CupertinoButton with appropriate styling
-    Widget? iconWidget;
-    if (widget.imageAsset != null) {
-      // Use CNIcon to properly render the image asset
-      iconWidget = CNIcon(
-        imageAsset: widget.imageAsset,
-        size: widget.imageAsset!.size,
-      );
-    } else if (widget.customIcon != null) {
-      iconWidget = Icon(
-        widget.customIcon,
-        size: widget.config.customIconSize ?? 20.0,
-      );
-    } else if (widget.icon != null) {
-      // Use CNIcon to properly render SF Symbols (instead of placeholder)
-      iconWidget = CNIcon(
-        symbol: widget.icon,
-        size: widget.icon!.size,
-        color: widget.icon!.color,
-      );
-    }
-
-    Widget child;
-    // Check for icon-only button (has icon but no label)
-    final isIconOnlyButton = widget.isIcon && widget.label == null;
-    if (isIconOnlyButton) {
-      child = iconWidget ?? const SizedBox.shrink();
-    } else {
-      if (iconWidget != null && widget.label != null) {
-        // Handle image placement
-        switch (widget.config.imagePlacement) {
-          case CNImagePlacement.leading:
-            child = Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                iconWidget,
-                if (widget.config.imagePadding != null)
-                  SizedBox(width: widget.config.imagePadding!),
-                Text(
-                  widget.label ?? '',
-                  maxLines: widget.config.maxLines,
-                  overflow: widget.config.maxLines != null
-                      ? TextOverflow.ellipsis
-                      : null,
-                ),
-              ],
-            );
-            break;
-          case CNImagePlacement.trailing:
-            child = Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  widget.label ?? '',
-                  maxLines: widget.config.maxLines,
-                  overflow: widget.config.maxLines != null
-                      ? TextOverflow.ellipsis
-                      : null,
-                ),
-                if (widget.config.imagePadding != null)
-                  SizedBox(width: widget.config.imagePadding!),
-                iconWidget,
-              ],
-            );
-            break;
-          case CNImagePlacement.top:
-            child = Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                iconWidget,
-                if (widget.config.imagePadding != null)
-                  SizedBox(height: widget.config.imagePadding!),
-                Text(
-                  widget.label ?? '',
-                  maxLines: widget.config.maxLines,
-                  overflow: widget.config.maxLines != null
-                      ? TextOverflow.ellipsis
-                      : null,
-                ),
-              ],
-            );
-            break;
-          case CNImagePlacement.bottom:
-            child = Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  widget.label ?? '',
-                  maxLines: widget.config.maxLines,
-                  overflow: widget.config.maxLines != null
-                      ? TextOverflow.ellipsis
-                      : null,
-                ),
-                if (widget.config.imagePadding != null)
-                  SizedBox(height: widget.config.imagePadding!),
-                iconWidget,
-              ],
-            );
-            break;
-        }
-      } else {
-        child = Text(
-          widget.label ?? '',
-          maxLines: widget.config.maxLines,
-          overflow: widget.config.maxLines != null
-              ? TextOverflow.ellipsis
-              : null,
-        );
-      }
-    }
-
-    // Calculate circular dimensions for icon buttons when padding/width/minHeight not provided
-    // Apple HIG specifies minimum touch target of 44×44 points
-    const double kMinimumTouchTarget = 44.0;
-    double? calculatedSize;
-    EdgeInsets? effectivePadding = widget.config.padding;
-    if (widget.isIcon &&
-        widget.label == null &&
-        effectivePadding == null &&
-        widget.config.width == null &&
-        widget.config.minHeight == null) {
-      // Get icon size
-      double iconSize = 20.0;
-      if (widget.imageAsset != null) {
-        iconSize = widget.imageAsset!.size;
-      } else if (widget.icon != null) {
-        iconSize = widget.icon!.size;
-      } else if (widget.customIcon != null) {
-        iconSize = widget.config.customIconSize ?? 20.0;
-      }
-      // Calculate circular size: icon size + padding on all sides
-      // Ensure minimum size of 44 points per Apple HIG
-      final calculatedSizeValue = iconSize + (iconSize * 0.5) * 2;
-      calculatedSize = calculatedSizeValue.clamp(
-        kMinimumTouchTarget,
-        double.infinity,
-      );
-      // Adjust padding to maintain circular shape while respecting minimum size
-      final calculatedPadding = (calculatedSize - iconSize) / 2;
-      effectivePadding = EdgeInsets.all(calculatedPadding);
-    }
-
-    final defaultHeight = widget.config.minHeight ?? calculatedSize ?? 44.0;
-    final buttonWidth = widget.isIcon
-        ? (widget.config.width ?? calculatedSize ?? defaultHeight)
-        : null;
-    final buttonPadding = widget.isIcon
-        ? (effectivePadding ?? const EdgeInsets.all(8))
-        : (widget.config.padding ??
-              const EdgeInsets.symmetric(horizontal: 12, vertical: 8));
-    final borderRadius = widget.config.borderRadius ?? defaultHeight / 2;
-
-    final button = SizedBox(
-      height: defaultHeight,
-      width: buttonWidth,
-      child: CupertinoButton(
-        // ignore: deprecated_member_use
-        minSize:
-            0, // Disable built-in minimum size to prevent conflicts with SizedBox
-        padding: buttonPadding,
-        borderRadius: BorderRadius.circular(borderRadius),
-        pressedOpacity: 0.4, // Explicit press feedback
-        color: _getCupertinoButtonColor(context),
-        onPressed:
-            (widget.enabled &&
-                widget.config.interaction &&
-                widget.onPressed != null)
-            ? widget.onPressed
-            : null,
-        child: child,
-      ),
-    );
-
-    // Wrap in IgnorePointer when interaction is disabled
-    Widget result = button;
-    if (!widget.config.interaction) {
-      result = IgnorePointer(ignoring: true, child: button);
-    }
-    if (widget.semanticLabel != null) {
-      result = Semantics(
-        label: widget.semanticLabel,
-        button: true,
-        excludeSemantics: true,
-        child: result,
-      );
-    }
-
-    // Add badge if badgeCount is provided
-    if (widget.badgeCount != null && widget.badgeCount! > 0) {
-      return Stack(
-        clipBehavior: Clip.none,
-        children: [result, _buildBadge(widget.badgeCount!)],
-      );
-    }
-
-    return result;
-  }
-
-  Widget _buildMaterialFallback(BuildContext context) {
-    // For non-iOS/macOS, use Material design buttons
-    Widget? iconWidget;
-    if (widget.imageAsset != null) {
-      // Use CNIcon for proper rendering
-      iconWidget = CNIcon(
-        imageAsset: widget.imageAsset,
-        size: widget.imageAsset!.size,
-      );
-    } else if (widget.customIcon != null) {
-      iconWidget = Icon(
-        widget.customIcon,
-        size: widget.config.customIconSize ?? 20.0,
-      );
-    } else if (widget.icon != null) {
-      // Use CNIcon for SF Symbols
-      iconWidget = CNIcon(
-        symbol: widget.icon,
-        size: widget.icon!.size,
-        color: widget.icon!.color,
-      );
-    }
-
-    Widget child;
-    // Check for icon-only button (has icon but no label)
-    final isIconOnlyButton = widget.isIcon && widget.label == null;
-    if (isIconOnlyButton) {
-      child = iconWidget ?? const SizedBox.shrink();
-    } else {
-      if (iconWidget != null && widget.label != null) {
-        switch (widget.config.imagePlacement) {
-          case CNImagePlacement.leading:
-            child = Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                iconWidget,
-                if (widget.config.imagePadding != null)
-                  SizedBox(width: widget.config.imagePadding!),
-                Text(
-                  widget.label ?? '',
-                  maxLines: widget.config.maxLines,
-                  overflow: widget.config.maxLines != null
-                      ? TextOverflow.ellipsis
-                      : null,
-                ),
-              ],
-            );
-            break;
-          case CNImagePlacement.trailing:
-            child = Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  widget.label ?? '',
-                  maxLines: widget.config.maxLines,
-                  overflow: widget.config.maxLines != null
-                      ? TextOverflow.ellipsis
-                      : null,
-                ),
-                if (widget.config.imagePadding != null)
-                  SizedBox(width: widget.config.imagePadding!),
-                iconWidget,
-              ],
-            );
-            break;
-          case CNImagePlacement.top:
-            child = Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                iconWidget,
-                if (widget.config.imagePadding != null)
-                  SizedBox(height: widget.config.imagePadding!),
-                Text(
-                  widget.label ?? '',
-                  maxLines: widget.config.maxLines,
-                  overflow: widget.config.maxLines != null
-                      ? TextOverflow.ellipsis
-                      : null,
-                ),
-              ],
-            );
-            break;
-          case CNImagePlacement.bottom:
-            child = Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  widget.label ?? '',
-                  maxLines: widget.config.maxLines,
-                  overflow: widget.config.maxLines != null
-                      ? TextOverflow.ellipsis
-                      : null,
-                ),
-                if (widget.config.imagePadding != null)
-                  SizedBox(height: widget.config.imagePadding!),
-                iconWidget,
-              ],
-            );
-            break;
-        }
-      } else {
-        child = Text(
-          widget.label ?? '',
-          maxLines: widget.config.maxLines,
-          overflow: widget.config.maxLines != null
-              ? TextOverflow.ellipsis
-              : null,
-        );
-      }
-    }
-
-    // Import material package - need to check if it's available
-    // For now, use a simple Container with ElevatedButton-like appearance
-    // Calculate circular dimensions for icon buttons when padding/width/minHeight not provided
-    // Apple HIG specifies minimum touch target of 44×44 points
-    const double kMinimumTouchTarget = 44.0;
-    double? calculatedSize;
-    EdgeInsets? effectivePadding = widget.config.padding;
-    if (widget.isIcon &&
-        widget.label == null &&
-        effectivePadding == null &&
-        widget.config.width == null &&
-        widget.config.minHeight == null) {
-      // Get icon size
-      double iconSize = 20.0;
-      if (widget.imageAsset != null) {
-        iconSize = widget.imageAsset!.size;
-      } else if (widget.icon != null) {
-        iconSize = widget.icon!.size;
-      } else if (widget.customIcon != null) {
-        iconSize = widget.config.customIconSize ?? 20.0;
-      }
-      // Calculate circular size: icon size + padding on all sides
-      // Ensure minimum size of 44 points per Apple HIG
-      final calculatedSizeValue = iconSize + (iconSize * 0.5) * 2;
-      calculatedSize = calculatedSizeValue.clamp(
-        kMinimumTouchTarget,
-        double.infinity,
-      );
-      // Adjust padding to maintain circular shape while respecting minimum size
-      final calculatedPadding = (calculatedSize - iconSize) / 2;
-      effectivePadding = EdgeInsets.all(calculatedPadding);
-    }
-
-    final defaultHeight = widget.config.minHeight ?? calculatedSize ?? 44.0;
-    final button = SizedBox(
-      height: defaultHeight,
-      width: widget.isIcon
-          ? (widget.config.width ?? calculatedSize ?? defaultHeight)
-          : null,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap:
-              (widget.enabled &&
-                  widget.config.interaction &&
-                  widget.onPressed != null)
-              ? widget.onPressed
-              : null,
-          borderRadius: BorderRadius.circular(defaultHeight / 2),
-          child: Container(
-            padding: widget.isIcon
-                ? (effectivePadding ?? const EdgeInsets.all(4))
-                : (widget.config.padding ??
-                      EdgeInsets.symmetric(horizontal: 12, vertical: 4)),
-            decoration: BoxDecoration(
-              color: _getMaterialButtonColor(context),
-              borderRadius: BorderRadius.circular(defaultHeight / 2),
-            ),
-            child: Center(child: child),
-          ),
-        ),
-      ),
-    );
-
-    // Wrap in IgnorePointer when interaction is disabled
-    Widget result = button;
-    if (!widget.config.interaction) {
-      result = IgnorePointer(ignoring: true, child: button);
-    }
-    if (widget.semanticLabel != null) {
-      result = Semantics(
-        label: widget.semanticLabel,
-        button: true,
-        excludeSemantics: true,
-        child: result,
-      );
-    }
-
-    // Add badge if badgeCount is provided
-    if (widget.badgeCount != null && widget.badgeCount! > 0) {
-      return Stack(
-        clipBehavior: Clip.none,
-        children: [result, _buildBadge(widget.badgeCount!)],
-      );
-    }
-
-    return result;
-  }
-
-  Color? _getCupertinoButtonColor(BuildContext context) {
-    switch (widget.config.style) {
-      case CNButtonStyle.filled:
-      case CNButtonStyle.borderedProminent:
-      case CNButtonStyle.prominentGlass:
-      case CNButtonStyle.prominentClearGlass:
-        return _effectiveTint;
-      case CNButtonStyle.glass:
-      case CNButtonStyle.clearGlass:
-        // For iOS < 26, approximate glass with tinted appearance.
-        // `_effectiveTint` is null for glass so the native side can pick its
-        // own foreground, but the pre-26 fallback still needs a colour — take
-        // it from the Cupertino theme, not Material's, so a custom
-        // `CupertinoThemeData.primaryColor` keeps working here.
-        return (_effectiveTint ?? ThemeHelper.getPrimaryColor(context))
-            .withValues(alpha: 0.1);
-      default:
-        return null;
-    }
-  }
-
-  Color? _getMaterialButtonColor(BuildContext context) {
-    switch (widget.config.style) {
-      case CNButtonStyle.filled:
-      case CNButtonStyle.borderedProminent:
-      case CNButtonStyle.prominentGlass:
-      case CNButtonStyle.prominentClearGlass:
-        return _effectiveTint ?? Theme.of(context).primaryColor;
-      case CNButtonStyle.glass:
-      case CNButtonStyle.clearGlass:
-        return Theme.of(context).primaryColor.withValues(alpha: 0.1);
-      default:
-        return Colors.transparent;
-    }
-  }
-
-  Widget _buildBadge(int count) {
-    // Format badge text (show "99+" for counts > 99)
-    final badgeText = count > 99 ? '99+' : count.toString();
-
-    return Positioned(
-      top: 0,
-      right: 0,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-        decoration: BoxDecoration(
-          color: CupertinoColors.systemRed,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-        child: Center(
-          child: Text(
-            badgeText,
-            style: const TextStyle(
-              color: CupertinoColors.white,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-            textAlign: TextAlign.center,
-          ),
-        ),
-      ),
-    );
   }
 }

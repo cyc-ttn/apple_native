@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart' show CupertinoColors;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -61,7 +60,7 @@ PopupMenuIconKey? popupMenuIconKey(CNPopupMenuEntry entry) {
   return (
     icon: icon,
     size: visual.icon?.size ?? 20.0,
-    color: visual.iconColor ?? CupertinoColors.label,
+    color: visual.iconColor ?? const Color(0xFF000000),
   );
 }
 

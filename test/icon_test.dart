@@ -1,13 +1,10 @@
-import 'dart:io' show Platform;
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 
 void main() {
   // Own file so `PlatformViewGuard` starts un-ready: its static state is
-  // per-isolate and other test files drain it. Skipped off Apple hosts
-  // because CNIcon picks its native path from the host OS.
+  // per-isolate and other test files drain it.
   testWidgets(
     'CNIcon draws no circle placeholder while guard is pending',
     (tester) async {
@@ -25,6 +22,6 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 600));
     },
-    skip: !(Platform.isMacOS || Platform.isIOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
 }

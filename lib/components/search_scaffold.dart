@@ -1,13 +1,12 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../channel/params.dart';
 import '../style/sf_symbol.dart';
 import '../style/tab_bar_search_item.dart';
-import '../utils/version_detector.dart';
+import '../utils/platform_guard.dart';
 import '../utils/theme_helper.dart';
-import 'icon.dart';
 import 'tab_bar.dart';
 import 'toolbar.dart';
 
@@ -32,16 +31,16 @@ class CNSearchScaffoldItem {
 
   /// Whether this tab is the search tab.
   /// Only one tab should be marked as search.
-  /// This tab will trigger the iOS 26 liquid glass search morphing.
+  /// This tab will trigger the Liquid Glass search morphing.
   final bool isSearchTab;
 }
 
 /// A full-screen scaffold with native tabs and search.
 ///
-/// - **iOS 26+**: a `UITabBarController` with a `UISearchTab`, for the
+/// - **iOS**: a `UITabBarController` with a `UISearchTab`, for the
 ///   native Liquid Glass morphing effect when search is activated. Flutter
 ///   content is rendered on top of the native tab bar controller.
-/// - **macOS** (every supported version): the Mac form of tabs and search,
+/// - **macOS**: the Mac form of tabs and search,
 ///   in the window toolbar (see [CNToolbar]): the tabs that are not the
 ///   search tab are a segmented control in the middle of the toolbar (with
 ///   the tabs look of macOS 27), and the search tab is the toolbar's search
@@ -52,7 +51,8 @@ class CNSearchScaffoldItem {
 ///   content fills the window under the toolbar. [tint] and
 ///   [unselectedTint] are not used: toolbar controls take the accent
 ///   colour. A tab is shown by its label, or by its icon when it has none.
-/// - **iOS below 26 and other platforms**: a `CupertinoTabScaffold`.
+///
+/// Throws [UnsupportedError] on any platform but iOS and macOS.
 ///
 /// Unlike [CNTabBar], this widget manages the entire screen layout.
 ///
@@ -75,7 +75,7 @@ class CNSearchScaffoldItem {
 /// )
 /// ```
 class CNSearchScaffold extends StatefulWidget {
-  /// Creates a search scaffold with native iOS 26 liquid glass support.
+  /// Creates a search scaffold.
   const CNSearchScaffold({
     super.key,
     required this.items,
@@ -108,7 +108,7 @@ class CNSearchScaffold extends StatefulWidget {
   /// Must have the same length as [items].
   final List<Widget> children;
 
-  /// The tint color for selected items.
+  /// The tint color for selected items. Null keeps the system's.
   final Color? tint;
 
   /// The tint color for unselected items.
@@ -140,8 +140,7 @@ class _CNSearchScaffoldState extends State<CNSearchScaffold> {
   String _searchText = '';
 
   bool get _isDark => ThemeHelper.isDark(context);
-  Color? get _effectiveTint =>
-      widget.tint ?? ThemeHelper.getPrimaryColor(context);
+  Color? get _effectiveTint => widget.tint;
 
   // Search tab index (can be used for conditional logic)
   // ignore: unused_element
@@ -199,17 +198,10 @@ class _CNSearchScaffoldState extends State<CNSearchScaffold> {
 
   @override
   Widget build(BuildContext context) {
+    requireApplePlatform('CNSearchScaffold');
     if (defaultTargetPlatform == TargetPlatform.macOS) {
       return _buildMacScaffold(context);
     }
-    // Only use native on iOS 26+
-    final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
-    final shouldUseNative = isIOS && PlatformVersion.shouldUseNativeGlass;
-
-    if (!shouldUseNative) {
-      return _buildFlutterFallback(context);
-    }
-
     return _buildNativeScaffold(context);
   }
 
@@ -415,38 +407,6 @@ class _CNSearchScaffoldState extends State<CNSearchScaffold> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildFlutterFallback(BuildContext context) {
-    // Use regular CNTabBar for non-iOS 26 platforms
-    return CupertinoTabScaffold(
-      tabBar: CupertinoTabBar(
-        items: [
-          for (final item in widget.items)
-            BottomNavigationBarItem(
-              // The item's symbol: native on iOS, the package's placeholder
-              // elsewhere.
-              icon: item.icon != null
-                  ? CNIcon(symbol: item.icon, size: 24)
-                  : const Icon(CupertinoIcons.circle),
-              activeIcon: (item.activeIcon ?? item.icon) != null
-                  ? CNIcon(
-                      symbol: item.activeIcon ?? item.icon,
-                      size: 24,
-                      color: _effectiveTint,
-                    )
-                  : null,
-              label: item.label,
-            ),
-        ],
-        currentIndex: widget.currentIndex,
-        onTap: widget.onTap,
-        activeColor: _effectiveTint,
-      ),
-      tabBuilder: (context, index) {
-        return CupertinoTabView(builder: (context) => widget.children[index]);
-      },
     );
   }
 }

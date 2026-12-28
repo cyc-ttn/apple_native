@@ -4,7 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 
 /// With autoHideOnModal the native bar is destroyed while a sheet is up and
 /// created again when it closes. These tests change props after the first
@@ -58,8 +58,10 @@ void main() {
         navigatorObservers: [CNTabBarRouteObserver()],
         home: ValueListenableBuilder<_Props>(
           valueListenable: props,
-          builder: (_, p, _) => CupertinoTheme(
-            data: CupertinoThemeData(brightness: p.brightness),
+          builder: (context, p, _) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(platformBrightness: p.brightness),
             child: Align(
               alignment: Alignment.bottomCenter,
               child: CNTabBar(
@@ -149,7 +151,7 @@ void main() {
   );
 
   testWidgets(
-    'labels, tint and theme changed since the first mount reach the recreated bar',
+    'labels, tint and brightness changed since the first mount reach the recreated bar',
     (tester) async {
       final navKey = GlobalKey<NavigatorState>();
       final props = ValueNotifier(const _Props());
@@ -171,7 +173,7 @@ void main() {
       final tints = after
           .where((c) => c.method == 'setStyle')
           .map((c) => (c.arguments as Map)['tint']);
-      expect(tints, contains(CupertinoColors.systemPink.darkColor.toARGB32()));
+      expect(tints, contains(CupertinoColors.systemPink.toARGB32()));
       final brightness = after
           .where((c) => c.method == 'setBrightness')
           .map((c) => (c.arguments as Map)['isDark']);

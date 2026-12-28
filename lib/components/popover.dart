@@ -1,17 +1,16 @@
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../channel/params.dart';
 import '../style/native_list.dart';
 import '../style/sf_symbol.dart';
 import '../utils/list_item_encoder.dart';
+import '../utils/platform_guard.dart';
 import '../utils/route_changes.dart';
 import '../utils/theme_helper.dart';
-import 'bottom_sheet.dart';
 
 /// Channel owned by `CNPopoverManager` on the iOS and macOS sides. Like the
 /// alert, action sheet and context menu channels it carries no platform
@@ -253,8 +252,7 @@ class CNPopoverContent {
 }
 
 /// A native popover anchored to a Flutter widget: a bubble with an arrow
-/// pointing at the widget, drawn by AppKit or UIKit, with Liquid Glass on
-/// macOS 26 and iOS 26.
+/// pointing at the widget, drawn by AppKit or UIKit, with Liquid Glass.
 ///
 /// [show] opens it next to the anchor and returns, once it closes, the id of
 /// the [CNPopoverRow] or [CNPopoverAction] that closed it, or null when it
@@ -262,17 +260,17 @@ class CNPopoverContent {
 /// button, [dismiss], or another popover opening. Switches
 /// ([CNPopoverToggle]) keep it open and report each change while it is up.
 ///
-/// - **macOS** (every supported version): an `NSPopover` with the
+/// - **macOS**: an `NSPopover` with the
 ///   `.transient` behaviour, shown from the anchor's rect in the Flutter
 ///   view. A click outside or Escape closes it. Its window takes the
 ///   keyboard, so Return presses the [CNPopoverActionStyle.defaultAction]
 ///   button and Tab moves through its controls when keyboard navigation is
 ///   on.
-/// - **iOS** (every supported version): a view controller presented with
-///   the `.popover` style from the anchor's rect, on iPhone as on iPad (it
-///   does not adapt into a sheet on iPhone). A tap outside closes it.
-/// - **Other platforms**: the content in a Cupertino popup from the bottom
-///   of the screen.
+/// - **iOS**: a view controller presented with the `.popover` style from
+///   the anchor's rect, on iPhone as on iPad (it does not adapt into a
+///   sheet on iPhone). A tap outside closes it.
+///
+/// [show] throws [UnsupportedError] on any platform but iOS and macOS.
 ///
 /// The content is native SwiftUI built from a [CNPopoverContent]: a title
 /// and message, a list of [CNPopoverRow]s (a [CNListItem] each, with an
@@ -343,9 +341,8 @@ class CNPopover {
   static int _lastSessionId =
       DateTime.now().millisecondsSinceEpoch % 1000000000;
 
-  /// Whether a popover is open (or, on platforms without a native popover,
-  /// its Cupertino popup).
-  static bool get isShown => _session != null || _fallback != null;
+  /// Whether a popover is open.
+  static bool get isShown => _session != null;
 
   /// Opens a popover showing [content] next to its anchor and returns, once
   /// it closes, the id of the row or button that closed it, or null.
@@ -367,7 +364,7 @@ class CNPopover {
   /// isn't laid out, there is no view to present it from, or UIKit refuses
   /// the presentation. With [throwOnFailure], [show] throws a
   /// [PlatformException] instead, so the caller can tell a failure from a
-  /// dismissal and fall back to another UI (#135). Its code is `no_anchor`,
+  /// dismissal and show another UI (#135). Its code is `no_anchor`,
   /// `refused` (UIKit didn't present it), or the native side's own code,
   /// such as `no_view` or `no_presenter`.
   static Future<String?> show({
@@ -381,25 +378,13 @@ class CNPopover {
     void Function(String id, bool value)? onToggleChanged,
     bool throwOnFailure = false,
   }) async {
+    requireApplePlatform('CNPopover');
     assert(
       anchorKey == null || anchorRect == null,
       'Pass either anchorKey or anchorRect to CNPopover.show, not both.',
     );
     assert(!content.isEmpty, 'A CNPopover needs something to show.');
     assert(width == null || width > 0);
-
-    _closeFallback();
-
-    final platform = defaultTargetPlatform;
-    if (kIsWeb ||
-        (platform != TargetPlatform.iOS && platform != TargetPlatform.macOS)) {
-      return _showFallback(
-        context: context,
-        content: content,
-        tint: tint,
-        onToggleChanged: onToggleChanged,
-      );
-    }
 
     final anchorContext = anchorRect == null
         ? (anchorKey?.currentContext ?? context)
@@ -413,7 +398,7 @@ class CNPopover {
         );
       }
       debugPrint(
-        '⚠️ [cupertino_native_better] CNPopover: the anchor is not laid out.',
+        '⚠️ [apple_native] CNPopover: the anchor is not laid out.',
       );
       return null;
     }
@@ -451,30 +436,20 @@ class CNPopover {
     _watch(session);
 
     String? chosen;
-    var missingNativeSide = false;
     try {
       chosen = await _channel.invokeMethod<String>('show', payload);
     } on PlatformException catch (e) {
       if (throwOnFailure) rethrow;
       debugPrint(
-        '⚠️ [cupertino_native_better] CNPopover failed: ${e.code} '
+        '⚠️ [apple_native] CNPopover failed: ${e.code} '
         '${e.message ?? ''}',
       );
     } on MissingPluginException {
       // No native side (a test without a mock handler, or an older plugin
-      // build): the content is still shown, by the fallback.
-      missingNativeSide = true;
+      // build): treated as a dismissal.
     } finally {
       session.end();
       if (identical(_session, session)) _session = null;
-    }
-    if (missingNativeSide && context.mounted) {
-      return _showFallback(
-        context: context,
-        content: content,
-        tint: tint,
-        onToggleChanged: onToggleChanged,
-      );
     }
     return chosen;
   }
@@ -486,11 +461,6 @@ class CNPopover {
   /// [content]; no `onToggleChanged` is sent for them.
   static Future<void> update(CNPopoverContent content) async {
     assert(!content.isEmpty, 'A CNPopover needs something to show.');
-    final fallback = _fallback;
-    if (fallback != null) {
-      fallback.content.value = content;
-      return;
-    }
     final session = _session;
     if (session == null) return;
     try {
@@ -506,10 +476,6 @@ class CNPopover {
   /// Closes the open popover; its [show] returns null. Does nothing when
   /// none is open.
   static Future<void> dismiss() async {
-    if (_fallback != null) {
-      _closeFallback();
-      return;
-    }
     final session = _session;
     if (session == null) return;
     session.end();
@@ -591,46 +557,6 @@ class CNPopover {
     }
     return false;
   }
-
-  // MARK: Fallback (platforms without a native popover)
-
-  static _FallbackSession? _fallback;
-
-  static Future<String?> _showFallback({
-    required BuildContext context,
-    required CNPopoverContent content,
-    required Color? tint,
-    required void Function(String id, bool value)? onToggleChanged,
-  }) {
-    final notifier = ValueNotifier<CNPopoverContent>(content);
-    final session = _FallbackSession(notifier);
-    _fallback = session;
-    return CNBottomSheet.showModalPopup<String>(
-      context: context,
-      builder: (popupContext) {
-        session.navigator = Navigator.of(popupContext);
-        session.route = ModalRoute.of(popupContext);
-        return _PopoverFallback(
-          content: notifier,
-          tint: tint,
-          onToggleChanged: onToggleChanged,
-        );
-      },
-    ).whenComplete(() {
-      if (identical(_fallback, session)) _fallback = null;
-      notifier.dispose();
-    });
-  }
-
-  static void _closeFallback() {
-    final session = _fallback;
-    if (session == null) return;
-    _fallback = null;
-    final route = session.route;
-    if (route != null && route.isActive) {
-      session.navigator?.removeRoute(route);
-    }
-  }
 }
 
 class _PopoverSession {
@@ -666,14 +592,6 @@ class _PopoverSession {
     if (listener != null) cnRouteChanges.removeListener(listener);
     _onRouteChange = null;
   }
-}
-
-class _FallbackSession {
-  _FallbackSession(this.content);
-
-  final ValueNotifier<CNPopoverContent> content;
-  NavigatorState? navigator;
-  ModalRoute<Object?>? route;
 }
 
 Rect? _globalRect(BuildContext context) {
@@ -787,225 +705,3 @@ Map<String, Object?> debugBuildPopoverPayload({
   'tint': ?tint,
   'isDark': ?isDark,
 };
-
-/// The content of a [CNPopover] in a Cupertino popup, on platforms without
-/// a native popover.
-class _PopoverFallback extends StatefulWidget {
-  const _PopoverFallback({
-    required this.content,
-    required this.tint,
-    required this.onToggleChanged,
-  });
-
-  final ValueListenable<CNPopoverContent> content;
-  final Color? tint;
-  final void Function(String id, bool value)? onToggleChanged;
-
-  @override
-  State<_PopoverFallback> createState() => _PopoverFallbackState();
-}
-
-class _PopoverFallbackState extends State<_PopoverFallback> {
-  final Map<String, bool> _values = {};
-
-  @override
-  void initState() {
-    super.initState();
-    _takeValues();
-    widget.content.addListener(_onContent);
-  }
-
-  @override
-  void dispose() {
-    widget.content.removeListener(_onContent);
-    super.dispose();
-  }
-
-  void _takeValues() {
-    _values
-      ..clear()
-      ..addEntries(
-        widget.content.value.toggles.map((t) => MapEntry(t.id, t.value)),
-      );
-  }
-
-  void _onContent() => setState(_takeValues);
-
-  @override
-  Widget build(BuildContext context) {
-    final content = widget.content.value;
-    final tint = widget.tint ?? CupertinoTheme.of(context).primaryColor;
-    final secondary = CupertinoColors.secondaryLabel.resolveFrom(context);
-    final navigator = Navigator.of(context);
-    final buttons = content.actions;
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: CupertinoPopupSurface(
-          child: SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if ((content.title ?? '').isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Semantics(
-                        header: true,
-                        child: Text(
-                          content.title!,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                  if ((content.message ?? '').isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                      child: Text(
-                        content.message!,
-                        style: TextStyle(fontSize: 15, color: secondary),
-                      ),
-                    ),
-                  for (final gauge in content.gauges)
-                    _FallbackGauge(gauge: gauge, tint: gauge.tint ?? tint),
-                  for (final row in content.rows)
-                    Semantics(
-                      selected: row.checked,
-                      child: CupertinoListTile(
-                        title: Text(row.item.title),
-                        subtitle: row.item.subtitle == null
-                            ? null
-                            : Text(row.item.subtitle!),
-                        additionalInfo: row.item.trailingText == null
-                            ? null
-                            : Text(row.item.trailingText!),
-                        trailing: row.checked
-                            ? Icon(CupertinoIcons.check_mark, color: tint)
-                            : null,
-                        onTap: row.enabled && !row.readOnly
-                            ? () => navigator.pop(row.id)
-                            : null,
-                      ),
-                    ),
-                  for (final toggle in content.toggles)
-                    CupertinoListTile(
-                      title: Text(toggle.label),
-                      subtitle: toggle.subtitle == null
-                          ? null
-                          : Text(toggle.subtitle!),
-                      trailing: CupertinoSwitch(
-                        value: _values[toggle.id] ?? toggle.value,
-                        activeTrackColor: tint,
-                        onChanged: toggle.enabled
-                            ? (value) {
-                                setState(() => _values[toggle.id] = value);
-                                widget.onToggleChanged?.call(toggle.id, value);
-                              }
-                            : null,
-                      ),
-                    ),
-                  if (buttons.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                      child: Wrap(
-                        alignment: WrapAlignment.end,
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final action in buttons)
-                            _fallbackButton(action, navigator, tint),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _fallbackButton(
-    CNPopoverAction action,
-    NavigatorState navigator,
-    Color tint,
-  ) {
-    final label = Text(action.label);
-    void onPressed() => navigator.pop(action.id);
-    switch (action.style) {
-      case CNPopoverActionStyle.defaultAction:
-        return CupertinoButton.filled(onPressed: onPressed, child: label);
-      case CNPopoverActionStyle.destructive:
-        return CupertinoButton(
-          onPressed: onPressed,
-          child: DefaultTextStyle.merge(
-            style: const TextStyle(color: CupertinoColors.destructiveRed),
-            child: label,
-          ),
-        );
-      case CNPopoverActionStyle.plain:
-      case CNPopoverActionStyle.cancel:
-        return CupertinoButton(onPressed: onPressed, child: label);
-    }
-  }
-}
-
-/// A [CNPopoverGauge] in the fallback popup: the label and value over a bar.
-class _FallbackGauge extends StatelessWidget {
-  const _FallbackGauge({required this.gauge, required this.tint});
-
-  final CNPopoverGauge gauge;
-  final Color tint;
-
-  @override
-  Widget build(BuildContext context) {
-    final secondary = CupertinoColors.secondaryLabel.resolveFrom(context);
-    final track = CupertinoColors.systemFill.resolveFrom(context);
-    final percent = '${(gauge.fraction * 100).round()}%';
-    return Semantics(
-      label: gauge.label,
-      value: gauge.valueText ?? percent,
-      excludeSemantics: true,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(child: Text(gauge.label)),
-                if (gauge.valueText != null)
-                  Text(gauge.valueText!, style: TextStyle(color: secondary)),
-              ],
-            ),
-            const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(2),
-              child: SizedBox(
-                height: 4,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ColoredBox(color: track),
-                    FractionallySizedBox(
-                      alignment: AlignmentDirectional.centerStart,
-                      widthFactor: gauge.fraction,
-                      child: ColoredBox(color: tint),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}

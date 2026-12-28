@@ -1,4 +1,4 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -61,76 +61,12 @@ class _HostState extends State<_Host> {
 }
 
 void main() {
-  group('CNGauge fallback', () {
-    // The test host takes the Flutter fallback on Android.
-    final android = TargetPlatformVariant.only(TargetPlatform.android);
-
-    testWidgets('reads its label and current value label', (tester) async {
-      final semantics = tester.ensureSemantics();
-      await tester.pumpWidget(const _Host());
-      expect(
-        tester.getSemantics(find.byType(CNGauge)),
-        matchesSemantics(label: 'Storage', value: '40 GB'),
-      );
-      expect(find.text('Storage'), findsOneWidget);
-      expect(find.text('40 GB'), findsOneWidget);
-      semantics.dispose();
-    }, variant: android);
-
-    testWidgets('without a value label it reads the percentage', (
-      tester,
-    ) async {
-      final semantics = tester.ensureSemantics();
-      await tester.pumpWidget(
-        const CupertinoApp(
-          home: Center(child: CNGauge(value: 0.25, semanticLabel: 'Upload')),
-        ),
-      );
-      expect(
-        tester.getSemantics(find.byType(CNGauge)),
-        matchesSemantics(label: 'Upload', value: '25%'),
-      );
-      semantics.dispose();
-    }, variant: android);
-
-    testWidgets('an editable rating takes taps and is adjustable', (
-      tester,
-    ) async {
-      final semantics = tester.ensureSemantics();
-      final key = GlobalKey<_HostState>();
-      await tester.pumpWidget(_Host(key: key));
-      final host = key.currentState!;
-      host.update(() {
-        host.style = CNGaugeStyle.rating;
-        host.max = 5;
-        host.value = 2;
-        host.editable = true;
-      });
-      await tester.pump();
-      expect(find.byIcon(CupertinoIcons.star_fill), findsNWidgets(2));
-      expect(find.byIcon(CupertinoIcons.star), findsNWidgets(3));
-      expect(
-        tester.getSemantics(find.byType(CNGauge)),
-        matchesSemantics(
-          label: 'Storage',
-          value: '2 of 5',
-          increasedValue: '3',
-          decreasedValue: '1',
-          hasIncreaseAction: true,
-          hasDecreaseAction: true,
-        ),
-      );
-      // The fourth star.
-      final stars = tester.getRect(find.byType(Row).last);
-      await tester.tapAt(
-        Offset(stars.left + stars.width * 0.7, stars.center.dy),
-      );
-      await tester.pump();
-      expect(host.changes, [4]);
-      expect(find.byIcon(CupertinoIcons.star_fill), findsNWidgets(4));
-      semantics.dispose();
-    }, variant: android);
-  });
+  testWidgets('throws UnsupportedError off iOS and macOS', (tester) async {
+    await tester.pumpWidget(
+      const CupertinoApp(home: Center(child: CNGauge(value: 0.25))),
+    );
+    expect(tester.takeException(), isUnsupportedError);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   group('CNGauge native', () {
     late List<MethodCall> calls;
@@ -253,7 +189,6 @@ void main() {
         expect(sent(), isEmpty, reason: 'nothing changed since creation');
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
     );
 
     testWidgets(
@@ -274,7 +209,6 @@ void main() {
         expect((s.last.arguments as Map)['tint'], 0xFF5856D6);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
     );
 
     testWidgets(
@@ -328,7 +262,6 @@ void main() {
         ]);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
     );
 
     testWidgets(
@@ -371,7 +304,6 @@ void main() {
         expect(sent().map((c) => (c.arguments as Map)['value']), [4.0]);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
     );
 
     testWidgets(
@@ -393,7 +325,6 @@ void main() {
         expect(viewSize(tester), const Size(58, 58));
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
     );
 
     testWidgets(
@@ -424,7 +355,6 @@ void main() {
         );
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
     );
   });
 
@@ -514,7 +444,6 @@ void main() {
         );
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
     );
 
     testWidgets(
@@ -532,7 +461,6 @@ void main() {
         expect(scrollOffset(tester), greaterThan(100));
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
     );
   });
 }

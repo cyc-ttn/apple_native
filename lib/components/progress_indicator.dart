@@ -1,15 +1,13 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart'
-    show CircularProgressIndicator, LinearProgressIndicator;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../channel/params.dart';
 import '../style/control_size.dart';
 import '../utils/modal_hide_mixin.dart';
 import '../utils/optional_method_call.dart';
+import '../utils/platform_guard.dart';
 import '../utils/theme_helper.dart';
-import '../utils/version_detector.dart';
 
 /// How a [CNProgressIndicator] shows progress.
 enum CNProgressStyle {
@@ -28,22 +26,23 @@ enum CNProgressStyle {
 /// leave it null for an indeterminate indicator. Changes of [value] animate
 /// natively.
 ///
-/// | | macOS | iOS 26+ | iOS < 26 | other platforms |
-/// |---|---|---|---|---|
-/// | bar, value | `NSProgressIndicator` bar | `UIProgressView` | Flutter bar | `LinearProgressIndicator` |
-/// | bar, no value | moving bar | `UIActivityIndicatorView` | `CupertinoActivityIndicator` | `LinearProgressIndicator` |
-/// | spinner, value | filling circle | `UIActivityIndicatorView` | `CupertinoActivityIndicator` | `CircularProgressIndicator` |
-/// | spinner, no value | spinning indicator | `UIActivityIndicatorView` | `CupertinoActivityIndicator` | `CircularProgressIndicator` |
+/// | | macOS | iOS |
+/// |---|---|---|
+/// | bar, value | `NSProgressIndicator` bar | `UIProgressView` |
+/// | bar, no value | moving bar | `UIActivityIndicatorView` |
+/// | spinner, value | filling circle | `UIActivityIndicatorView` |
+/// | spinner, no value | spinning indicator | `UIActivityIndicatorView` |
 ///
-/// On macOS (every supported version) the indicator is AppKit's, drawn by
-/// SwiftUI's `ProgressView`, which also tints it. iOS has no indeterminate
-/// bar and no filling circle, so there those show the activity indicator.
+/// On macOS the indicator is AppKit's, drawn by SwiftUI's `ProgressView`,
+/// which also tints it. iOS has no indeterminate bar and no filling circle,
+/// so there those show the activity indicator.
 ///
 /// A bar takes the width of its parent (160 points when the parent is
 /// unbounded) and the native height; a spinner is a fixed square.
 ///
 /// VoiceOver reads [semanticLabel] with the progress as a percentage
-/// ("Upload, 40 percent").
+/// ("Upload, 40 percent"). Throws [UnsupportedError] on any platform but
+/// iOS and macOS.
 class CNProgressIndicator extends StatefulWidget {
   /// Creates a native progress indicator.
   const CNProgressIndicator({
@@ -141,13 +140,6 @@ class _CNProgressIndicatorState extends State<CNProgressIndicator>
 
   CNControlSize get _size => widget.size ?? CNControlSize.regular;
 
-  bool get _useNative {
-    final apple =
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-    return apple && PlatformVersion.shouldUseNativeControls;
-  }
-
   /// Whether the native view is a bar: iOS has no indeterminate bar and
   /// shows its activity indicator instead.
   bool get _nativeBar =>
@@ -213,15 +205,9 @@ class _CNProgressIndicatorState extends State<CNProgressIndicator>
     }
   }
 
-  /// The progress as VoiceOver reads it.
-  String? get _semanticValue {
-    final value = _value;
-    return value == null ? null : '${(value * 100).round()}%';
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (!_useNative) return _buildFallback(context);
+    requireApplePlatform('CNProgressIndicator');
 
     final determinate = _value != null;
     final Size size = _nativeBar
@@ -263,82 +249,5 @@ class _CNProgressIndicatorState extends State<CNProgressIndicator>
     final box = SizedBox(width: size.width, height: size.height, child: child);
     if (size.width.isFinite) return box;
     return LimitedBox(maxWidth: _kUnboundedBarWidth, child: box);
-  }
-
-  Widget _buildFallback(BuildContext context) {
-    final value = _value;
-    final isApple =
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-
-    final Widget indicator;
-    if (!isApple) {
-      indicator = widget.style == CNProgressStyle.bar
-          ? _sized(
-              const Size(double.infinity, 4),
-              LinearProgressIndicator(value: value, color: widget.tint),
-            )
-          : SizedBox.square(
-              dimension: _iosLargeSpinner(_size) ? 40 : 24,
-              child: CircularProgressIndicator(
-                value: value,
-                color: widget.tint,
-                strokeWidth: _iosLargeSpinner(_size) ? 4 : 3,
-              ),
-            );
-    } else if (widget.style == CNProgressStyle.bar && value != null) {
-      indicator = _sized(
-        const Size(double.infinity, 4),
-        _CupertinoProgressBar(
-          value: value,
-          color: widget.tint ?? ThemeHelper.getPrimaryColor(context),
-        ),
-      );
-    } else {
-      // As iOS: the activity indicator for every progress but a known bar.
-      indicator = CupertinoActivityIndicator(
-        radius: _iosLargeSpinner(_size) ? 18.5 : 10,
-        color: widget.tint,
-      );
-    }
-
-    return Semantics(
-      label: widget.semanticLabel,
-      value: _semanticValue,
-      child: ExcludeSemantics(child: indicator),
-    );
-  }
-}
-
-/// The iOS progress bar for iOS < 26: a rounded track that fills with
-/// [color], animating changes as `UIProgressView.setProgress(_:animated:)`.
-class _CupertinoProgressBar extends StatelessWidget {
-  const _CupertinoProgressBar({required this.value, required this.color});
-
-  final double value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final track = CupertinoColors.systemFill.resolveFrom(context);
-    final radius = BorderRadius.circular(2);
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: value),
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeInOut,
-      builder: (context, animated, _) => DecoratedBox(
-        decoration: BoxDecoration(color: track, borderRadius: radius),
-        child: Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: FractionallySizedBox(
-            widthFactor: animated,
-            heightFactor: 1,
-            child: DecoratedBox(
-              decoration: BoxDecoration(color: color, borderRadius: radius),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }

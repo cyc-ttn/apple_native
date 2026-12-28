@@ -1,150 +1,68 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
-import 'package:flutter/cupertino.dart';
+import 'package:apple_native/apple_native.dart';
+import 'package:flutter/widgets.dart';
 
-/// CNGlassButtonGroup with SF Symbols: icon buttons merged into one glass
-/// shape, labelled buttons with badges and a menu, the glass styles, and a
-/// vertical group. The last press is shown at the top.
-///
-/// Native on iOS 26+ and macOS 26+ (SwiftUI `GlassEffectContainer`); below
-/// that the group is a row of CNButtons.
-class GlassButtonGroupDemoPage extends StatefulWidget {
-  const GlassButtonGroupDemoPage({super.key});
+import '../demo_page.dart';
 
+/// Demo of [CNGlassButtonGroup]: a default row of buttons and a vertical
+/// group whose buttons share one glass shape.
+class GlassButtonGroupDemo extends StatefulWidget {
+  /// Creates the demo.
+  const GlassButtonGroupDemo({super.key});
+
+  /// Creates the demo's state.
   @override
-  State<GlassButtonGroupDemoPage> createState() =>
-      _GlassButtonGroupDemoPageState();
+  State<GlassButtonGroupDemo> createState() => _GlassButtonGroupDemoState();
 }
 
-class _GlassButtonGroupDemoPageState extends State<GlassButtonGroupDemoPage> {
-  String _last = 'Nothing pressed yet';
-  int _inbox = 3;
+/// Holds the name of the last button pressed.
+class _GlassButtonGroupDemoState extends State<GlassButtonGroupDemo> {
+  /// The last button pressed.
+  String _last = 'nothing pressed';
 
-  void _set(String value) {
-    debugPrint('GROUP_PRESSED $value');
-    setState(() => _last = value);
-  }
+  /// Records a press of the button called [name].
+  void _press(String name) => setState(() => _last = '$name pressed');
 
-  Widget _caption(String text) => Padding(
-    padding: const EdgeInsets.only(top: 24, bottom: 10),
-    child: Text(
-      text,
-      style: TextStyle(
-        fontSize: 13,
-        color: CupertinoColors.secondaryLabel.resolveFrom(context),
-      ),
-    ),
-  );
-
+  /// Builds the page.
   @override
   Widget build(BuildContext context) {
-    return CupertinoPageScaffold(
-      navigationBar: const CupertinoNavigationBar(
-        middle: Text('Glass Button Group'),
-      ),
-      child: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-          children: [
-            Text('Last: $_last', style: const TextStyle(fontSize: 15)),
-            _caption('Icons in one glass union'),
-            CNGlassButtonGroup(
-              buttons: [
-                for (final (name, symbol) in [
-                  ('Bold', 'bold'),
-                  ('Italic', 'italic'),
-                  ('Underline', 'underline'),
-                  ('Strikethrough', 'strikethrough'),
-                ])
-                  CNButtonData.icon(
-                    icon: CNSymbol(symbol, size: 18),
-                    onPressed: () => _set(name),
-                    config: CNButtonDataConfig(
-                      glassEffectUnionId: 'format',
-                      glassEffectId: 'format-$symbol',
-                    ),
-                  ),
-              ],
+    return DemoPage(
+      title: 'CNGlassButtonGroup',
+      children: [
+        const DemoLabel('Default'),
+        CNGlassButtonGroup(
+          buttons: [
+            CNButtonData.icon(
+              icon: const CNSymbol('house'),
+              onPressed: () => _press('Home'),
             ),
-            _caption('A badge, a menu and a label'),
-            CNGlassButtonGroup(
-              buttons: [
-                CNButtonData.icon(
-                  icon: const CNSymbol('tray', size: 18),
-                  badgeCount: _inbox,
-                  onPressed: () {
-                    _set('Inbox');
-                    setState(() => _inbox = _inbox >= 12 ? 0 : _inbox + 4);
-                  },
-                ),
-                CNButtonData.popup(
-                  icon: const CNSymbol('arrow.up.arrow.down', size: 18),
-                  popupItems: const [
-                    CNButtonDataPopupItem(label: 'Date', sfSymbol: 'calendar'),
-                    CNButtonDataPopupItem(
-                      label: 'Name',
-                      sfSymbol: 'textformat',
-                    ),
-                    CNButtonDataPopupItem(label: 'Size', sfSymbol: 'ruler'),
-                  ],
-                  onMenuSelected: (i) => _set('Sort by #$i'),
-                ),
-                CNButtonData(
-                  label: 'Compose',
-                  icon: const CNSymbol('square.and.pencil', size: 16),
-                  onPressed: () => _set('Compose'),
-                ),
-              ],
+            CNButtonData.icon(
+              icon: const CNSymbol('gear'),
+              onPressed: () => _press('Settings'),
             ),
-            _caption('Glass, clear glass, tinted clear glass'),
-            CNGlassButtonGroup(
-              spacingForGlass: 0,
-              buttons: [
-                CNButtonData.icon(
-                  icon: const CNSymbol('heart', size: 18),
-                  onPressed: () => _set('Glass'),
-                ),
-                CNButtonData.icon(
-                  icon: const CNSymbol('star', size: 18),
-                  onPressed: () => _set('Clear glass'),
-                  config: const CNButtonDataConfig(
-                    style: CNButtonStyle.clearGlass,
-                  ),
-                ),
-                CNButtonData.icon(
-                  icon: const CNSymbol('bolt.fill', size: 18),
-                  tint: CupertinoColors.systemIndigo,
-                  onPressed: () => _set('Tinted'),
-                  config: const CNButtonDataConfig(
-                    style: CNButtonStyle.prominentClearGlass,
-                  ),
-                ),
-                CNButtonData.icon(
-                  icon: const CNSymbol('trash', size: 18),
-                  enabled: false,
-                  onPressed: () => _set('Disabled'),
-                ),
-              ],
+            CNButtonData(label: 'More', onPressed: () => _press('More')),
+          ],
+        ),
+        const DemoLabel('Vertical, tinted, one shared glass shape'),
+        CNGlassButtonGroup(
+          axis: Axis.vertical,
+          spacing: 0,
+          buttons: [
+            CNButtonData.icon(
+              icon: const CNSymbol('plus'),
+              tint: demoAccent,
+              config: const CNButtonDataConfig(glassEffectUnionId: 'zoom'),
+              onPressed: () => _press('Zoom in'),
             ),
-            _caption('Vertical'),
-            CNGlassButtonGroup(
-              axis: Axis.vertical,
-              spacing: 10,
-              buttons: [
-                for (final option in ['Small', 'Medium', 'Large'])
-                  CNButtonData(
-                    label: option,
-                    onPressed: () => _set(option),
-                    config: CNButtonDataConfig(
-                      borderRadius: 12,
-                      glassEffectUnionId: 'sizes',
-                      glassEffectId: 'size-$option',
-                    ),
-                  ),
-              ],
+            CNButtonData.icon(
+              icon: const CNSymbol('minus'),
+              tint: demoAccent,
+              config: const CNButtonDataConfig(glassEffectUnionId: 'zoom'),
+              onPressed: () => _press('Zoom out'),
             ),
           ],
         ),
-      ),
+        Text(_last),
+      ],
     );
   }
 }

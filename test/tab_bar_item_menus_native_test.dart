@@ -1,6 +1,6 @@
 import 'dart:io' show Platform;
 
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -240,6 +240,25 @@ void main() {
     },
     skip: skip,
   );
+
+  testWidgets('CNTabBar throws UnsupportedError off iOS and macOS', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: CNTabBar(
+          items: const [
+            CNTabBarItem(label: 'Home', icon: CNSymbol('house')),
+            CNTabBarItem(label: 'Profile', icon: CNSymbol('person')),
+          ],
+          currentIndex: 0,
+          onTap: (_) {},
+        ),
+      ),
+    );
+    expect(tester.takeException(), isUnsupportedError);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }
 
 class _Props {

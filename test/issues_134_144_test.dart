@@ -1,6 +1,6 @@
 import 'dart:io' show Platform;
 
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -99,41 +99,6 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     debugDefaultTargetPlatformOverride = null;
   }
-
-  group('#139 PlatformVersion.debugForceFallbacks', () {
-    testWidgets('forces the Flutter fallback on a macOS host', (tester) async {
-      PlatformVersion.debugForceFallbacks = true;
-      addTearDown(PlatformVersion.reset);
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      await tester.pumpWidget(
-        CupertinoApp(
-          home: CupertinoPageScaffold(
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: CNTabBar(
-                items: const [
-                  CNTabBarItem(label: 'One', icon: CNSymbol('1.circle')),
-                  CNTabBarItem(label: 'Two', icon: CNSymbol('2.circle')),
-                ],
-                currentIndex: 0,
-                onTap: (_) {},
-              ),
-            ),
-          ),
-        ),
-      );
-      expect(PlatformVersion.shouldUseNativeControls, isFalse);
-      expect(PlatformVersion.shouldUseNativeGlass, isFalse);
-      expect(find.byType(CupertinoTabBar), findsOneWidget);
-      await tearDownView(tester);
-    });
-
-    test('reset turns it off', () {
-      PlatformVersion.debugForceFallbacks = true;
-      PlatformVersion.reset();
-      expect(PlatformVersion.debugForceFallbacks, isFalse);
-    });
-  });
 
   group('#137 CNSlider', () {
     testWidgets(

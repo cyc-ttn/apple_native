@@ -1,6 +1,4 @@
-import 'dart:async';
-
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -238,7 +236,7 @@ void main() {
     });
   });
 
-  group('CNAlert.show follows the app theme', () {
+  group('CNAlert.show follows a brightness override', () {
     Future<Object?> sentIsDark(
       WidgetTester tester, {
       Brightness? theme,
@@ -262,7 +260,7 @@ void main() {
       return (received!.arguments as Map)['isDark'];
     }
 
-    testWidgets('light theme on a dark system sends false', (tester) async {
+    testWidgets('light override on a dark system sends false', (tester) async {
       expect(
         await sentIsDark(
           tester,
@@ -273,13 +271,11 @@ void main() {
       );
     });
 
-    testWidgets('dark theme on a light system sends true', (tester) async {
+    testWidgets('dark override on a light system sends true', (tester) async {
       expect(await sentIsDark(tester, theme: Brightness.dark), true);
     });
 
-    testWidgets('no theme brightness leaves the style to the system', (
-      tester,
-    ) async {
+    testWidgets('no override leaves the style to the system', (tester) async {
       expect(await sentIsDark(tester, system: Brightness.dark), isNull);
     });
   });
@@ -454,8 +450,8 @@ void main() {
     });
   });
 
-  group('CNAlert.show on non-iOS', () {
-    testWidgets('does not call the channel and shows the fallback', (
+  group('CNAlert.show off iOS and macOS', () {
+    testWidgets('throws UnsupportedError and does not call the channel', (
       tester,
     ) async {
       final calls = <MethodCall>[];
@@ -466,217 +462,14 @@ void main() {
 
       await _withPlatform(TargetPlatform.android, () async {
         final context = await _pumpContext(tester);
-        // The fallback pushes a Flutter route, so the future only completes
-        // once that route is popped -- do not await it here.
-        unawaited(
-          CNAlert.show<String>(
+        await expectLater(
+          () => CNAlert.show<String>(
             context: context,
-            title: 'Delete photo?',
-            actions: const [
-              CNAlertAction<String>(label: 'Cancel', isCancel: true),
-              CNAlertAction<String>(label: 'Delete', value: 'delete'),
-            ],
+            actions: const [CNAlertAction<String>(label: 'OK')],
           ),
+          throwsUnsupportedError,
         );
-        await tester.pumpAndSettle();
-
         expect(calls, isEmpty);
-        expect(find.byType(CupertinoAlertDialog), findsOneWidget);
-        expect(find.byType(CupertinoDialogAction), findsNWidgets(2));
-        expect(find.text('Delete photo?'), findsOneWidget);
-      });
-    });
-
-    testWidgets('fallback marks destructive and default actions', (
-      tester,
-    ) async {
-      await _withPlatform(TargetPlatform.android, () async {
-        final context = await _pumpContext(tester);
-        unawaited(
-          CNAlert.show<String>(
-            context: context,
-            actions: const [
-              CNAlertAction<String>(
-                label: 'Delete',
-                value: 'delete',
-                isDestructive: true,
-              ),
-              CNAlertAction<String>(
-                label: 'Cancel',
-                isCancel: true,
-                isDefault: true,
-              ),
-            ],
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        final delete = tester.widget<CupertinoDialogAction>(
-          find.widgetWithText(CupertinoDialogAction, 'Delete'),
-        );
-        final cancel = tester.widget<CupertinoDialogAction>(
-          find.widgetWithText(CupertinoDialogAction, 'Cancel'),
-        );
-
-        expect(delete.isDestructiveAction, true);
-        expect(delete.isDefaultAction, false);
-        expect(cancel.isDestructiveAction, false);
-        expect(cancel.isDefaultAction, true);
-      });
-    });
-
-    testWidgets('fallback resolves to the tapped action', (tester) async {
-      await _withPlatform(TargetPlatform.android, () async {
-        final context = await _pumpContext(tester);
-        final future = CNAlert.show<String>(
-          context: context,
-          actions: const [
-            CNAlertAction<String>(label: 'First', value: 'first'),
-            CNAlertAction<String>(label: 'Second', value: 'second'),
-          ],
-        );
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('Second'));
-        await tester.pumpAndSettle();
-
-        final result = await future;
-        expect(result?.value, 'second');
-        expect(result?.textFields, isEmpty);
-      });
-    });
-
-    testWidgets('fallback ignores a disabled action', (tester) async {
-      await _withPlatform(TargetPlatform.android, () async {
-        final context = await _pumpContext(tester);
-        final future = CNAlert.show<String>(
-          context: context,
-          actions: const [
-            CNAlertAction<String>(label: 'On', value: 'on'),
-            CNAlertAction<String>(label: 'Off', value: 'off', enabled: false),
-          ],
-        );
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('Off'));
-        await tester.pumpAndSettle();
-
-        // Still up: a disabled action must not resolve the call.
-        expect(find.byType(CupertinoAlertDialog), findsOneWidget);
-
-        await tester.tap(find.text('On'));
-        await tester.pumpAndSettle();
-
-        expect((await future)?.value, 'on');
-      });
-    });
-
-    testWidgets('fallback returns the value of a cancel action', (
-      tester,
-    ) async {
-      await _withPlatform(TargetPlatform.android, () async {
-        final context = await _pumpContext(tester);
-        final future = CNAlert.show<String>(
-          context: context,
-          actions: const [
-            CNAlertAction<String>(
-              label: 'Cancel',
-              value: 'cancelled',
-              isCancel: true,
-            ),
-            CNAlertAction<String>(label: 'OK', value: 'ok'),
-          ],
-        );
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('Cancel'));
-        await tester.pumpAndSettle();
-
-        expect((await future)?.value, 'cancelled');
-      });
-    });
-
-    testWidgets('fallback renders text fields and returns what was typed', (
-      tester,
-    ) async {
-      await _withPlatform(TargetPlatform.android, () async {
-        final context = await _pumpContext(tester);
-        final future = CNAlert.show<String>(
-          context: context,
-          title: 'Sign in',
-          actions: const [
-            CNAlertAction<String>(label: 'Cancel', isCancel: true),
-            CNAlertAction<String>(label: 'Go', value: 'go'),
-          ],
-          textFields: const [
-            CNAlertTextField(placeholder: 'Username'),
-            CNAlertTextField(placeholder: 'Password', obscureText: true),
-          ],
-        );
-        await tester.pumpAndSettle();
-
-        final fields = find.byType(CupertinoTextField);
-        expect(fields, findsNWidgets(2));
-        expect(
-          tester.widget<CupertinoTextField>(fields.at(1)).obscureText,
-          true,
-        );
-
-        await tester.enterText(fields.at(0), 'ada');
-        await tester.enterText(fields.at(1), 's3cret');
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('Go'));
-        await tester.pumpAndSettle();
-
-        final result = await future;
-        expect(result?.value, 'go');
-        expect(result?.textFields, <String>['ada', 's3cret']);
-      });
-    });
-
-    testWidgets('fallback survives a barrier tap and resolves null on pop', (
-      tester,
-    ) async {
-      await _withPlatform(TargetPlatform.android, () async {
-        final context = await _pumpContext(tester);
-        final future = CNAlert.show<String>(
-          context: context,
-          actions: const [CNAlertAction<String>(label: 'OK', value: 'ok')],
-        );
-        await tester.pumpAndSettle();
-
-        // UIKit parity: `barrierDismissible: false`, so a tap outside the
-        // dialog does nothing.
-        await tester.tapAt(const Offset(10, 10));
-        await tester.pumpAndSettle();
-        expect(find.byType(CupertinoAlertDialog), findsOneWidget);
-
-        // A system back press on Android reaches this path in normal use.
-        Navigator.of(context).pop();
-        await tester.pumpAndSettle();
-        expect(await future, isNull);
-      });
-    });
-
-    testWidgets('fallback seeds a text field from initialText', (tester) async {
-      await _withPlatform(TargetPlatform.android, () async {
-        final context = await _pumpContext(tester);
-        final future = CNAlert.show<String>(
-          context: context,
-          actions: const [CNAlertAction<String>(label: 'Save', value: 'save')],
-          textFields: const [
-            CNAlertTextField(placeholder: 'Name', initialText: 'Untitled'),
-          ],
-        );
-        await tester.pumpAndSettle();
-
-        expect(find.text('Untitled'), findsOneWidget);
-
-        await tester.tap(find.text('Save'));
-        await tester.pumpAndSettle();
-
-        expect((await future)?.textFields, <String>['Untitled']);
       });
     });
   });
@@ -741,7 +534,7 @@ void main() {
       );
     });
 
-    testWidgets('sends isDark only when the theme sets a brightness (#118)', (
+    testWidgets('sends isDark only when the brightness is overridden (#118)', (
       tester,
     ) async {
       final sent = <Object?>[];
@@ -761,7 +554,8 @@ void main() {
         }
       });
 
-      expect(sent, <Object?>[true, false, 'absent']);
+      // The test system is light, so a light override changes nothing.
+      expect(sent, <Object?>[true, 'absent', 'absent']);
     });
 
     testWidgets('a cancel answer still reports its value', (tester) async {
@@ -826,7 +620,8 @@ Future<void> _withPlatform(
 }
 
 /// Pumps a minimal Cupertino app and returns a [BuildContext] below a
-/// [Navigator], which the fallback path needs to push its route.
+/// [Navigator]. A [brightness] overrides `MediaQueryData.platformBrightness`
+/// above that context.
 Future<BuildContext> _pumpContext(
   WidgetTester tester, {
   Brightness? brightness,
@@ -834,12 +629,16 @@ Future<BuildContext> _pumpContext(
   late BuildContext captured;
   await tester.pumpWidget(
     CupertinoApp(
-      theme: CupertinoThemeData(brightness: brightness),
       home: Builder(
-        builder: (context) {
-          captured = context;
-          return const CupertinoPageScaffold(child: SizedBox.shrink());
-        },
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(platformBrightness: brightness),
+          child: Builder(
+            builder: (context) {
+              captured = context;
+              return const CupertinoPageScaffold(child: SizedBox.shrink());
+            },
+          ),
+        ),
       ),
     ),
   );

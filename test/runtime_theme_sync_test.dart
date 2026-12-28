@@ -1,4 +1,4 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -34,8 +34,12 @@ class _HostState extends State<_Host> {
 
   @override
   Widget build(BuildContext context) => CupertinoApp(
-    theme: CupertinoThemeData(brightness: brightness),
-    home: CupertinoPageScaffold(child: Center(child: widget.child)),
+    home: Builder(
+      builder: (context) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(platformBrightness: brightness),
+        child: CupertinoPageScaffold(child: Center(child: widget.child)),
+      ),
+    ),
   );
 }
 
@@ -106,7 +110,7 @@ void main() {
           expect(brightnessCalls(), [true, false]);
           debugDefaultTargetPlatformOverride = null;
         },
-        skip: !PlatformVersion.shouldUseNativeGlass,
+        skip: !(PlatformVersion.isIOS || PlatformVersion.isMacOS),
       );
 
       testWidgets(
@@ -127,7 +131,7 @@ void main() {
           expect(brightnessCalls(), [true]);
           debugDefaultTargetPlatformOverride = null;
         },
-        skip: !PlatformVersion.shouldUseNativeGlass,
+        skip: !(PlatformVersion.isIOS || PlatformVersion.isMacOS),
       );
     });
   }

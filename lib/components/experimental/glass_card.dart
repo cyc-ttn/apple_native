@@ -1,5 +1,4 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import '../../style/glass_effect.dart';
 import '../../style/spotlight_mode.dart';
@@ -198,7 +197,8 @@ class _CNGlassCardState extends State<CNGlassCard>
   }
 
   Widget _buildFlutterSpotlight(Widget card) {
-    final effectiveColor = widget.spotlightColor ?? widget.tint ?? Colors.white;
+    final effectiveColor =
+        widget.spotlightColor ?? widget.tint ?? const Color(0xFFFFFFFF);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -249,7 +249,7 @@ class _CNGlassCardState extends State<CNGlassCard>
                               effectiveColor.withValues(
                                 alpha: widget.spotlightIntensity,
                               ),
-                              Colors.transparent,
+                              const Color(0x00000000),
                             ],
                           ),
                         ),
@@ -273,7 +273,7 @@ class _CNGlassCardState extends State<CNGlassCard>
             borderRadius: BorderRadius.circular(widget.cornerRadius),
             boxShadow: [
               BoxShadow(
-                color: (widget.tint ?? CupertinoColors.systemBlue).withValues(
+                color: (widget.tint ?? const Color(0xFF007AFF)).withValues(
                   alpha: 0.3 * _animation.value,
                 ),
                 blurRadius: 20 * _animation.value,

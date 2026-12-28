@@ -8,8 +8,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../utils/platform_guard.dart';
 import '../utils/theme_helper.dart';
-import '../utils/version_detector.dart';
 
 /// The edge of the screen or scroll view a [CNScrollEdgeEffect] covers.
 enum CNScrollEdge {
@@ -56,8 +56,9 @@ enum CNScrollEdgeStyle {
 /// [CNTabScaffold] can put one behind its tab bar
 /// (`bottomScrollEdgeEffect: true`).
 ///
-/// iOS 26 and later only. Elsewhere (earlier iOS, macOS, other platforms)
-/// it draws nothing.
+/// iOS only: AppKit has no such effect, so this throws [UnsupportedError]
+/// on any other platform. Check [isSupported] before building one in code
+/// that also runs on macOS.
 class CNScrollEdgeEffect extends StatefulWidget {
   /// Creates a scroll edge effect at [edge].
   const CNScrollEdgeEffect({
@@ -108,10 +109,9 @@ class CNScrollEdgeEffect extends StatefulWidget {
   /// effect isn't cut off.
   static const double _tail = 24;
 
-  /// Whether the effect is drawn on this platform (iOS 26 and later).
+  /// Whether the effect exists on this platform (iOS).
   static bool get isSupported =>
-      defaultTargetPlatform == TargetPlatform.iOS &&
-      PlatformVersion.shouldUseNativeGlass;
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   @override
   State<CNScrollEdgeEffect> createState() => _CNScrollEdgeEffectState();
@@ -246,7 +246,7 @@ class _CNScrollEdgeEffectState extends State<CNScrollEdgeEffect> {
 
   @override
   Widget build(BuildContext context) {
-    if (!CNScrollEdgeEffect.isSupported) return const SizedBox.shrink();
+    requireApplePlatform('CNScrollEdgeEffect', macOS: false);
     _syncIfNeeded(context);
     final band = _band(context);
     final view = UiKitView(

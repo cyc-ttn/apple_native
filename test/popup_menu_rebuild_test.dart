@@ -1,7 +1,7 @@
 import 'dart:io' show Platform;
 
-import 'package:cupertino_native_better/cupertino_native_better.dart';
-import 'package:cupertino_native_better/utils/icon_renderer.dart';
+import 'package:apple_native/apple_native.dart';
+import 'package:apple_native/utils/icon_renderer.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -167,47 +167,4 @@ void main() {
       skip: !(Platform.isMacOS || Platform.isIOS),
     );
   });
-
-  testWidgets(
-    'the fallback sheet does not open a disabled submenu or pick a disabled '
-    'item',
-    (tester) async {
-      final paths = <List<int>>[];
-      await tester.pumpWidget(
-        CupertinoApp(
-          home: Center(
-            child: CNPopupMenuButton(
-              buttonLabel: 'Menu',
-              items: const [
-                CNPopupMenuItem(label: 'Off item', enabled: false),
-                CNPopupMenuSubmenu(
-                  label: 'Off submenu',
-                  enabled: false,
-                  items: [CNPopupMenuItem(label: 'Inside')],
-                ),
-                CNPopupMenuItem(label: 'On item'),
-              ],
-              onPathSelected: paths.add,
-            ),
-          ),
-        ),
-      );
-
-      await tester.tap(find.text('Menu'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Off submenu'), warnIfMissed: false);
-      await tester.pumpAndSettle();
-      expect(find.text('Inside'), findsNothing);
-      await tester.tap(find.text('Off item'), warnIfMissed: false);
-      await tester.pumpAndSettle();
-      expect(paths, isEmpty);
-
-      await tester.tap(find.text('On item'));
-      await tester.pumpAndSettle();
-      expect(paths, [
-        [2],
-      ]);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
-  );
 }

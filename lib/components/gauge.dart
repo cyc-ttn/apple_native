@@ -1,35 +1,31 @@
-import 'dart:math' as math;
-
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show PlatformViewHitTestBehavior;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../channel/params.dart';
 import '../utils/modal_hide_mixin.dart';
+import '../utils/platform_guard.dart';
 import '../utils/theme_helper.dart';
-import '../utils/version_detector.dart';
 
 /// How a [CNGauge] shows its value. Each style maps to the closest native
 /// control on each platform:
 ///
-/// | style | macOS | iOS 26+ |
+/// | style | macOS | iOS |
 /// |---|---|---|
 /// | [capacity] | `NSLevelIndicator`, continuous capacity | SwiftUI `Gauge`, `.linearCapacity` |
 /// | [discreteCapacity] | `NSLevelIndicator`, discrete capacity | `Gauge`, `.linearCapacity`, filled to whole units |
 /// | [relevancy] | `NSLevelIndicator`, relevancy | `Gauge`, `.accessoryLinearCapacity` |
 /// | [rating] | `NSLevelIndicator`, rating | a row of SF Symbol stars in SwiftUI |
-/// | [circularCapacity] | `Gauge`, `.accessoryCircularCapacity` (macOS 13+) | `Gauge`, `.accessoryCircularCapacity` |
-/// | [circular] | `Gauge`, `.accessoryCircular` (macOS 13+) | `Gauge`, `.accessoryCircular` |
-/// | [linear] | `Gauge`, `.accessoryLinear` (macOS 13+) | `Gauge`, `.accessoryLinear` |
+/// | [circularCapacity] | `Gauge`, `.accessoryCircularCapacity` | `Gauge`, `.accessoryCircularCapacity` |
+/// | [circular] | `Gauge`, `.accessoryCircular` | `Gauge`, `.accessoryCircular` |
+/// | [linear] | `Gauge`, `.accessoryLinear` | `Gauge`, `.accessoryLinear` |
 ///
 /// iOS has no segmented, relevancy or rating gauge: discrete capacity is a
 /// capacity bar that fills whole units only, as the Mac segments do;
 /// relevancy is the thin capacity bar; and rating is drawn with the system's
-/// star symbols, as Apple's apps draw ratings. macOS 12 has no SwiftUI
-/// `Gauge` and shows the three SwiftUI styles as a continuous capacity
-/// `NSLevelIndicator`.
+/// star symbols, as Apple's apps draw ratings.
 enum CNGaugeStyle {
   /// A bar that fills from the leading edge up to the value.
   capacity,
@@ -68,7 +64,8 @@ enum CNGaugeTickMarkPosition {
 
 /// A native gauge: a value in a range shown as a level, as Apple's gauges
 /// and, on macOS, level indicators show it. Storage used, battery charge,
-/// signal strength, a rating, a relevance.
+/// signal strength, a rating, a relevance. Throws [UnsupportedError] on any
+/// platform but iOS and macOS.
 ///
 /// ```dart
 /// CNGauge(
@@ -231,13 +228,6 @@ class _CNGaugeState extends State<CNGauge> with ModalHideMixin<CNGauge> {
   Size? _nativeSize;
 
   bool get _isMac => defaultTargetPlatform == TargetPlatform.macOS;
-
-  bool get _useNative {
-    final apple =
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-    return apple && PlatformVersion.shouldUseNativeControls;
-  }
 
   double get _value => widget.value.clamp(widget.min, widget.max).toDouble();
 
@@ -452,7 +442,7 @@ class _CNGaugeState extends State<CNGauge> with ModalHideMixin<CNGauge> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_useNative) return _buildFallback(context);
+    requireApplePlatform('CNGauge');
 
     final size = _size;
     final hidden = maybeHiddenPlaceholder(
@@ -506,411 +496,5 @@ class _CNGaugeState extends State<CNGauge> with ModalHideMixin<CNGauge> {
     }
 
     return wrapWithModalInteractionGuard(_sized(size, platformView));
-  }
-
-  // MARK: Fallback
-
-  /// iOS below 26 and other platforms: the gauge drawn by Flutter in the
-  /// shape of the iOS one.
-  Widget _buildFallback(BuildContext context) {
-    final semantics = widget.semanticLabel ?? widget.label;
-    final Widget gauge = switch (widget.style) {
-      CNGaugeStyle.rating => _FallbackRating(
-        value: _value,
-        max: widget.max,
-        color: widget.tint,
-        onChanged: _editable ? widget.onChanged : null,
-      ),
-      CNGaugeStyle.circular || CNGaugeStyle.circularCapacity => _FallbackRing(
-        fraction: _fraction(_value),
-        style: widget.style,
-        colors: _zoneColors(context),
-        current: widget.currentValueLabel,
-        minLabel: widget.minimumValueLabel,
-        maxLabel: widget.maximumValueLabel,
-      ),
-      _ => _FallbackBar(
-        fraction: _fraction(_displayValue),
-        style: widget.style,
-        colors: _zoneColors(context),
-      ),
-    };
-    final ringStyle =
-        widget.style == CNGaugeStyle.circular ||
-        widget.style == CNGaugeStyle.circularCapacity;
-    final labelled = ringStyle ? gauge : _withLabels(context, gauge);
-    return Semantics(
-      label: semantics,
-      value: _semanticValue,
-      increasedValue: _editable && _value < widget.max
-          ? _formatNumber(_value + 1)
-          : null,
-      decreasedValue: _editable && _value > 0
-          ? _formatNumber(_value - 1)
-          : null,
-      onIncrease: _editable && _value < widget.max
-          ? () => widget.onChanged?.call((_value + 1).floorToDouble())
-          : null,
-      onDecrease: _editable && _value > 0
-          ? () => widget.onChanged?.call((_value - 1).ceilToDouble())
-          : null,
-      child: ExcludeSemantics(child: labelled),
-    );
-  }
-
-  /// A discrete gauge fills whole units only.
-  double get _displayValue => widget.style == CNGaugeStyle.discreteCapacity
-      ? (widget.min + (_value - widget.min).floorToDouble())
-      : _value;
-
-  double _fraction(double v) =>
-      ((v - widget.min) / (widget.max - widget.min)).clamp(0.0, 1.0);
-
-  /// The fill colour for the current value, and for the marker styles the
-  /// zones along the range: (colour, from fraction).
-  _ZoneColors _zoneColors(BuildContext context) {
-    final warning =
-        widget.warningColor ??
-        CupertinoColors.systemYellow.resolveFrom(context);
-    final critical =
-        widget.criticalColor ?? CupertinoColors.systemRed.resolveFrom(context);
-    final hasZones =
-        widget.warningValue != null || widget.criticalValue != null;
-    final normal =
-        widget.tint ??
-        (hasZones
-            ? CupertinoColors.systemGreen.resolveFrom(context)
-            : CupertinoColors.systemBlue.resolveFrom(context));
-    final w = widget.warningValue;
-    final c = widget.criticalValue;
-    final v = _value;
-    final descending = w != null && c != null && c < w;
-    Color current = normal;
-    if (descending) {
-      if (v <= c) {
-        current = critical;
-      } else if (v <= w) {
-        current = warning;
-      }
-    } else {
-      if (c != null && v >= c) {
-        current = critical;
-      } else if (w != null && v >= w) {
-        current = warning;
-      }
-    }
-    final stops = <(Color, double)>[(normal, 0)];
-    if (descending) {
-      stops
-        ..[0] = (critical, 0)
-        ..add((warning, _fraction(c)))
-        ..add((normal, _fraction(w)));
-    } else {
-      if (w != null) stops.add((warning, _fraction(w)));
-      if (c != null) stops.add((critical, _fraction(c)));
-    }
-    return _ZoneColors(current: current, stops: stops);
-  }
-
-  Widget _withLabels(BuildContext context, Widget gauge) {
-    if (!_hasLabels) return gauge;
-    final secondary = TextStyle(
-      fontSize: 13,
-      color: CupertinoColors.secondaryLabel.resolveFrom(context),
-    );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_nonEmpty(widget.label))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Text(widget.label!),
-          ),
-        Row(
-          children: [
-            if (_nonEmpty(widget.minimumValueLabel))
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 6),
-                child: Text(widget.minimumValueLabel!, style: secondary),
-              ),
-            if (widget.style == CNGaugeStyle.rating)
-              gauge
-            else
-              Expanded(child: gauge),
-            if (_nonEmpty(widget.maximumValueLabel))
-              Padding(
-                padding: const EdgeInsetsDirectional.only(start: 6),
-                child: Text(widget.maximumValueLabel!, style: secondary),
-              ),
-          ],
-        ),
-        if (_nonEmpty(widget.currentValueLabel))
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Text(widget.currentValueLabel!, style: secondary),
-          ),
-      ],
-    );
-  }
-}
-
-class _ZoneColors {
-  const _ZoneColors({required this.current, required this.stops});
-
-  /// The colour for the current value.
-  final Color current;
-
-  /// Each zone's colour and the fraction of the range it starts at.
-  final List<(Color, double)> stops;
-
-  Gradient gradient({required bool sweep}) {
-    final colors = <Color>[];
-    final positions = <double>[];
-    for (var i = 0; i < stops.length; i++) {
-      final (color, from) = stops[i];
-      final to = i + 1 < stops.length ? stops[i + 1].$2 : 1.0;
-      colors
-        ..add(color)
-        ..add(color);
-      positions
-        ..add(from)
-        ..add(to);
-    }
-    if (sweep) {
-      return SweepGradient(
-        colors: colors,
-        stops: positions,
-        startAngle: 0,
-        endAngle: math.pi * 1.5,
-        transform: const GradientRotation(math.pi * 0.75),
-      );
-    }
-    return LinearGradient(colors: colors, stops: positions);
-  }
-}
-
-/// The bar and line styles for iOS < 26 and other platforms.
-class _FallbackBar extends StatelessWidget {
-  const _FallbackBar({
-    required this.fraction,
-    required this.style,
-    required this.colors,
-  });
-
-  final double fraction;
-  final CNGaugeStyle style;
-  final _ZoneColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    final track = CupertinoColors.systemFill.resolveFrom(context);
-    if (style == CNGaugeStyle.linear) {
-      return SizedBox(
-        height: 10,
-        child: LayoutBuilder(
-          builder: (context, c) => Stack(
-            alignment: Alignment.centerLeft,
-            children: [
-              Container(
-                height: 4,
-                decoration: BoxDecoration(
-                  gradient: colors.gradient(sweep: false),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              Positioned(
-                left: (c.maxWidth - 10) * fraction,
-                child: Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    color: CupertinoColors.label.resolveFrom(context),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    final height = style == CNGaugeStyle.relevancy ? 6.0 : 14.0;
-    final radius = BorderRadius.circular(height / 2);
-    return SizedBox(
-      height: height,
-      child: DecoratedBox(
-        decoration: BoxDecoration(color: track, borderRadius: radius),
-        child: Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: FractionallySizedBox(
-            widthFactor: fraction,
-            heightFactor: 1,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: colors.current,
-                borderRadius: radius,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The ring styles for iOS < 26 and other platforms.
-class _FallbackRing extends StatelessWidget {
-  const _FallbackRing({
-    required this.fraction,
-    required this.style,
-    required this.colors,
-    this.current,
-    this.minLabel,
-    this.maxLabel,
-  });
-
-  final double fraction;
-  final CNGaugeStyle style;
-  final _ZoneColors colors;
-  final String? current;
-  final String? minLabel;
-  final String? maxLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final label = CupertinoColors.label.resolveFrom(context);
-    return SizedBox.square(
-      dimension: 58,
-      child: CustomPaint(
-        painter: _RingPainter(
-          fraction: fraction,
-          open: style == CNGaugeStyle.circular,
-          colors: colors,
-          track: CupertinoColors.systemFill.resolveFrom(context),
-          marker: label,
-        ),
-        child: Center(
-          child: Text(
-            current ?? '',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-              color: label,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RingPainter extends CustomPainter {
-  _RingPainter({
-    required this.fraction,
-    required this.open,
-    required this.colors,
-    required this.track,
-    required this.marker,
-  });
-
-  final double fraction;
-  final bool open;
-  final _ZoneColors colors;
-  final Color track;
-  final Color marker;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const stroke = 6.0;
-    final rect = Offset.zero & size;
-    final arc = rect.deflate(stroke / 2);
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round;
-    if (open) {
-      const start = math.pi * 0.75;
-      const sweep = math.pi * 1.5;
-      paint.shader = colors.gradient(sweep: true).createShader(rect);
-      canvas.drawArc(arc, start, sweep, false, paint);
-      final angle = start + sweep * fraction;
-      final center = arc.center;
-      final r = arc.width / 2;
-      final dot = center + Offset(math.cos(angle) * r, math.sin(angle) * r);
-      canvas.drawCircle(dot, stroke / 2 + 1, Paint()..color = marker);
-      return;
-    }
-    paint.color = track;
-    canvas.drawArc(arc, 0, math.pi * 2, false, paint);
-    paint.color = colors.current;
-    canvas.drawArc(arc, -math.pi / 2, math.pi * 2 * fraction, false, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _RingPainter old) =>
-      old.fraction != fraction ||
-      old.open != open ||
-      old.colors.current != colors.current ||
-      old.track != track ||
-      old.marker != marker;
-}
-
-/// The rating for iOS < 26 and other platforms: stars, editable by a tap
-/// or a horizontal drag when [onChanged] is set.
-class _FallbackRating extends StatelessWidget {
-  const _FallbackRating({
-    required this.value,
-    required this.max,
-    this.color,
-    this.onChanged,
-  });
-
-  final double value;
-  final double max;
-  final Color? color;
-  final ValueChanged<double>? onChanged;
-
-  static const double _star = 22;
-  static const double _gap = 2;
-
-  int get _count => max.floor().clamp(1, 100);
-
-  void _set(double dx) {
-    final onChanged = this.onChanged;
-    if (onChanged == null) return;
-    final rating = (dx / (_star + _gap)).ceilToDouble().clamp(0.0, max);
-    if (rating != value) onChanged(rating);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final filled = color ?? CupertinoColors.secondaryLabel.resolveFrom(context);
-    final empty = CupertinoColors.tertiaryLabel.resolveFrom(context);
-    final stars = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < _count; i++)
-          Padding(
-            padding: EdgeInsetsDirectional.only(end: i < _count - 1 ? _gap : 0),
-            child: Icon(
-              value >= i + 1
-                  ? CupertinoIcons.star_fill
-                  : value >= i + 0.5
-                  ? CupertinoIcons.star_lefthalf_fill
-                  : CupertinoIcons.star,
-              size: _star,
-              color: value >= i + 0.5 ? filled : empty,
-            ),
-          ),
-      ],
-    );
-    if (onChanged == null) return stars;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapUp: (d) => _set(d.localPosition.dx),
-      onHorizontalDragUpdate: (d) => _set(d.localPosition.dx),
-      child: stars,
-    );
   }
 }

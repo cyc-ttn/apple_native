@@ -1,19 +1,24 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
+import '../style/sf_symbol.dart';
 import '../utils/native_context_menu.dart';
+import '../utils/platform_guard.dart';
+import '../utils/theme_helper.dart';
 import 'icon.dart';
 import 'popup_menu_button.dart';
 
 /// A widget that wraps a child and shows a popup menu on long press.
 ///
+/// The long-press menu is drawn by Flutter over a dimmed backdrop, in the
+/// system colours for the current brightness.
 /// On macOS a secondary click (right click, two-finger click) on the child
 /// also opens the menu, as a native `NSMenu` at the pointer: the Mac's
 /// context-menu gesture. It shows the same items and dividers and reports
 /// the same index to [onSelected]. For a native menu on iOS as well, with
-/// submenus, use `CNContextMenu`.
+/// submenus, use `CNContextMenu`. Throws [UnsupportedError] on any platform
+/// but iOS and macOS.
 ///
 /// Usage:
 /// ```dart
@@ -54,6 +59,7 @@ class CNPopupGesture extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    requireApplePlatform('CNPopupGesture');
     return GestureDetector(
       onLongPress: () => _showPopup(context),
       onSecondaryTapUp: defaultTargetPlatform == TargetPlatform.macOS
@@ -100,8 +106,8 @@ class CNPopupGesture extends StatelessWidget {
     await showGeneralDialog(
       context: context,
       barrierDismissible: true,
-      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      barrierColor: overlayColor ?? Colors.black.withValues(alpha: 0.3),
+      barrierLabel: 'Dismiss',
+      barrierColor: overlayColor ?? const Color(0x4D000000),
       transitionDuration: const Duration(milliseconds: 200),
       pageBuilder: (context, animation, secondaryAnimation) {
         return _CNPopupMenuOverlay(
@@ -141,6 +147,7 @@ class _CNPopupMenuOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final screenSize = MediaQuery.of(context).size;
+    final isDark = ThemeHelper.isDark(context);
 
     // Calculate menu position (above the widget by default)
     const menuWidth = 220.0;
@@ -174,7 +181,7 @@ class _CNPopupMenuOverlay extends StatelessWidget {
             ),
             child: Container(
               decoration: BoxDecoration(
-                color: CupertinoColors.systemGrey.withValues(alpha: 0.2),
+                color: const Color(0x338E8E93),
                 borderRadius: BorderRadius.circular(8),
               ),
             ),
@@ -189,29 +196,26 @@ class _CNPopupMenuOverlay extends StatelessWidget {
             scale: Tween<double>(begin: 0.8, end: 1.0).animate(
               CurvedAnimation(parent: animation, curve: Curves.easeOutBack),
             ),
-            child: Material(
-              color: Colors.transparent,
-              child: Container(
-                width: menuWidth,
-                decoration: BoxDecoration(
-                  color: CupertinoTheme.of(
-                    context,
-                  ).scaffoldBackgroundColor.withValues(alpha: 0.95),
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.2),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: _buildMenuItems(context),
+            child: Container(
+              width: menuWidth,
+              decoration: BoxDecoration(
+                color: isDark
+                    ? const Color(0xF2000000)
+                    : const Color(0xF2FFFFFF),
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x33000000),
+                    blurRadius: 12,
+                    offset: Offset(0, 4),
                   ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: _buildMenuItems(context),
                 ),
               ),
             ),
@@ -236,6 +240,12 @@ class _CNPopupMenuOverlay extends StatelessWidget {
   List<Widget> _buildMenuItems(BuildContext context) {
     final widgets = <Widget>[];
     var itemIndex = 0;
+    // The system colours: blue, label, and the grey of a disabled entry.
+    final isDark = ThemeHelper.isDark(context);
+    final primary = isDark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
+    final label = isDark ? const Color(0xFFFFFFFF) : const Color(0xFF000000);
+    const inactive = Color(0xFF999999);
+    const separator = Color(0x493C3C43);
 
     for (var i = 0; i < items.length; i++) {
       final item = items[i];
@@ -246,76 +256,92 @@ class _CNPopupMenuOverlay extends StatelessWidget {
         // the final count for every item.
         final int selectedIndex = itemIndex;
         widgets.add(
-          CupertinoButton(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            onPressed: item.enabled ? () => onSelected(selectedIndex) : null,
-            child: Row(
-              children: [
-                if (item.icon != null) ...[
-                  CNIcon(
-                    symbol: item.icon,
-                    size: item.icon!.size,
-                    color:
-                        item.iconColor ??
-                        item.icon!.color ??
-                        (item.enabled
-                            ? CupertinoTheme.of(context).primaryColor
-                            : CupertinoColors.inactiveGray),
+          Semantics(
+            button: true,
+            enabled: item.enabled,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: item.enabled ? () => onSelected(selectedIndex) : null,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
                   ),
-                  const SizedBox(width: 12),
-                ],
-                if (item.customIcon != null) ...[
-                  Icon(
-                    item.customIcon,
-                    size: 20,
-                    color:
-                        item.iconColor ??
-                        (item.enabled
-                            ? CupertinoTheme.of(context).primaryColor
-                            : CupertinoColors.inactiveGray),
-                  ),
-                  const SizedBox(width: 12),
-                ],
-                if (item.checked) ...[
-                  Icon(
-                    CupertinoIcons.checkmark,
-                    size: 16,
-                    color: CupertinoTheme.of(context).primaryColor,
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: Text(
-                    item.label,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w500,
-                      color: item.enabled
-                          ? CupertinoTheme.of(context).textTheme.textStyle.color
-                          : CupertinoColors.inactiveGray,
-                    ),
+                  child: Row(
+                    children: [
+                      if (item.icon != null) ...[
+                        CNIcon(
+                          symbol: item.icon,
+                          size: item.icon!.size,
+                          color:
+                              item.iconColor ??
+                              item.icon!.color ??
+                              (item.enabled ? primary : inactive),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      if (item.customIcon != null) ...[
+                        Icon(
+                          item.customIcon,
+                          size: 20,
+                          color:
+                              item.iconColor ??
+                              (item.enabled ? primary : inactive),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      if (item.checked) ...[
+                        CNIcon(
+                          symbol: const CNSymbol('checkmark'),
+                          size: 16,
+                          color: primary,
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Expanded(
+                        child: Text(
+                          item.label,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w500,
+                            decoration: TextDecoration.none,
+                            color: item.enabled ? label : inactive,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         );
         if (!isLast) {
           widgets.add(
-            Divider(
+            const SizedBox(
               height: 1,
-              thickness: 0.5,
-              color: CupertinoColors.separator.withValues(alpha: 0.5),
+              child: Center(
+                child: ColoredBox(
+                  color: Color(0x803C3C43),
+                  child: SizedBox(height: 0.5, width: double.infinity),
+                ),
+              ),
             ),
           );
         }
         itemIndex++;
       } else if (item is CNPopupMenuDivider) {
         widgets.add(
-          const Divider(
+          const SizedBox(
             height: 8,
-            thickness: 1,
-            color: CupertinoColors.separator,
+            child: Center(
+              child: ColoredBox(
+                color: separator,
+                child: SizedBox(height: 1, width: double.infinity),
+              ),
+            ),
           ),
         );
       }

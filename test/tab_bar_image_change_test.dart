@@ -1,7 +1,7 @@
 import 'dart:io' show Platform;
 
-import 'package:cupertino_native_better/cupertino_native_better.dart';
-import 'package:cupertino_native_better/utils/icon_renderer.dart';
+import 'package:apple_native/apple_native.dart';
+import 'package:apple_native/utils/icon_renderer.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';

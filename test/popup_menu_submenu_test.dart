@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:cupertino_native_better/cupertino_native_better.dart';
-import 'package:cupertino_native_better/utils/popup_menu_encoder.dart';
+import 'package:apple_native/apple_native.dart';
+import 'package:apple_native/utils/popup_menu_encoder.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -150,115 +150,20 @@ void main() {
     });
   });
 
-  group('CNPopupMenuButton fallback', () {
-    // Android, so the button takes its CupertinoActionSheet fallback.
-    final android = TargetPlatformVariant.only(TargetPlatform.android);
-
-    const items = <CNPopupMenuEntry>[
-      CNPopupMenuItem(label: 'Name', subtitle: 'A to Z'),
-      CNPopupMenuDivider(),
-      CNPopupMenuSubmenu(
-        label: 'Export',
-        subtitle: '3 formats',
-        items: [
-          CNPopupMenuItem(label: 'PDF'),
-          CNPopupMenuDivider(),
-          CNPopupMenuSubmenu(
-            label: 'Spreadsheet',
-            items: [CNPopupMenuItem(label: 'CSV')],
-          ),
-        ],
-      ),
-    ];
-
-    Future<(List<int>, List<List<int>>)> pumpMenu(
-      WidgetTester tester, {
-      bool withOnSelected = true,
-    }) async {
-      final indices = <int>[];
-      final paths = <List<int>>[];
-      await tester.pumpWidget(
-        CupertinoApp(
-          home: Center(
-            child: CNPopupMenuButton(
-              buttonLabel: 'Sort',
-              items: items,
-              onSelected: withOnSelected ? indices.add : null,
-              onPathSelected: paths.add,
-            ),
+  testWidgets('CNPopupMenuButton throws off iOS and macOS', (tester) async {
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: Center(
+          child: CNPopupMenuButton(
+            buttonLabel: 'Sort',
+            items: const [CNPopupMenuItem(label: 'Name')],
+            onSelected: (_) {},
           ),
         ),
-      );
-      await tester.tap(find.text('Sort'));
-      await tester.pumpAndSettle();
-      return (indices, paths);
-    }
-
-    testWidgets('shows subtitles under their label', (tester) async {
-      await pumpMenu(tester);
-
-      expect(find.text('A to Z'), findsOneWidget);
-      expect(find.text('3 formats'), findsOneWidget);
-    }, variant: android);
-
-    testWidgets('a top-level item reports its index and its path', (
-      tester,
-    ) async {
-      final (indices, paths) = await pumpMenu(tester);
-
-      await tester.tap(find.text('Name'));
-      await tester.pumpAndSettle();
-
-      expect(indices, [0]);
-      expect(paths, [
-        [0],
-      ]);
-    }, variant: android);
-
-    testWidgets('an item in nested submenus reports its full path', (
-      tester,
-    ) async {
-      final (indices, paths) = await pumpMenu(tester);
-
-      await tester.tap(find.text('Export'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Spreadsheet'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('CSV'));
-      await tester.pumpAndSettle();
-
-      // onSelected gets the top-level entry the item is under.
-      expect(indices, [2]);
-      expect(paths, [
-        [2, 2, 0],
-      ]);
-    }, variant: android);
-
-    testWidgets('cancelling in a submenu reports nothing', (tester) async {
-      final (indices, paths) = await pumpMenu(tester);
-
-      await tester.tap(find.text('Export'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-
-      expect(indices, isEmpty);
-      expect(paths, isEmpty);
-    }, variant: android);
-
-    testWidgets('onPathSelected alone is enough', (tester) async {
-      final (_, paths) = await pumpMenu(tester, withOnSelected: false);
-
-      await tester.tap(find.text('Export'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('PDF'));
-      await tester.pumpAndSettle();
-
-      expect(paths, [
-        [2, 0],
-      ]);
-    }, variant: android);
-  });
+      ),
+    );
+    expect(tester.takeException(), isUnsupportedError);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   group('CNPopupMenuButton callbacks', () {
     test('needs onSelected or onPathSelected', () {

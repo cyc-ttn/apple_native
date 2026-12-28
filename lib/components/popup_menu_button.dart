@@ -1,7 +1,7 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../channel/params.dart';
 import '../style/button_style.dart';
@@ -9,12 +9,10 @@ import '../style/image_placement.dart';
 import '../style/sf_symbol.dart';
 import '../utils/icon_renderer.dart';
 import '../utils/modal_hide_mixin.dart';
+import '../utils/platform_guard.dart';
 import '../utils/popup_menu_encoder.dart';
-import '../utils/popup_menu_fallback_sheet.dart';
 import '../utils/theme_helper.dart';
-import '../utils/version_detector.dart';
 import '../utils/optional_method_call.dart';
-import 'icon.dart';
 
 /// Base type for entries in a [CNPopupMenuButton] menu.
 abstract class CNPopupMenuEntry {
@@ -43,15 +41,14 @@ class CNPopupMenuItem extends CNPopupMenuEntry {
 
   /// Optional second line shown under the [label].
   ///
-  /// `UIAction.subtitle` on iOS, `NSMenuItem.subtitle` on macOS 14.4+, and a
-  /// smaller second line in the `CupertinoActionSheet` fallback.
+  /// `UIAction.subtitle` on iOS, `NSMenuItem.subtitle` on macOS.
   final String? subtitle;
 
   /// Optional SF Symbol shown before the label.
   /// Priority: [imageAsset] > [customIcon] > [icon]
   final CNSymbol? icon;
 
-  /// Optional custom icon from CupertinoIcons, Icons, or any IconData.
+  /// Optional custom icon from any IconData.
   /// If provided, this takes precedence over [icon] but not [imageAsset].
   final IconData? customIcon;
 
@@ -71,19 +68,16 @@ class CNPopupMenuItem extends CNPopupMenuEntry {
 
   /// Marks the item as destructive (e.g. "Delete", "Logout", "Remove").
   ///
-  /// On iOS 14+ this applies `UIMenuElement.Attributes.destructive` so the
+  /// On iOS this applies `UIMenuElement.Attributes.destructive` so the
   /// LABEL renders in the system red destructive color (not just the icon).
-  /// On iOS < 26 fallback (CupertinoActionSheet) the entry uses
-  /// `isDestructiveAction: true`. On iOS 13 legacy UIAlertController fallback
-  /// the action uses `.destructive` style. On macOS, which has no destructive
-  /// menu item style, the label and an icon without its own colour are drawn
-  /// in the system red.
+  /// On macOS, which has no destructive menu item style, the label and an
+  /// icon without its own colour are drawn in the system red.
   final bool isDestructive;
 
   /// Whether the menu stays open after this item is chosen, for an action
-  /// the user repeats, such as zooming in (iOS 16+). The item's callback runs
-  /// each time; the menu shows the items it opened with until it closes.
-  /// Ignored on macOS and in the action sheet fallback.
+  /// the user repeats, such as zooming in. The item's callback runs each
+  /// time; the menu shows the items it opened with until it closes. Ignored
+  /// on macOS.
   final bool keepsMenuPresented;
 }
 
@@ -101,15 +95,15 @@ enum CNPopupMenuSubmenuStyle {
   /// The items in the parent menu, as a section under the submenu's label.
   inline,
 
-  /// The items in the parent menu, as one row of icons (iOS 17+), as the
-  /// formatting row at the top of a text menu. Give each item an icon. On
-  /// iOS 16 and macOS it is shown as [inline].
+  /// The items in the parent menu, as one row of icons, as the formatting
+  /// row at the top of a text menu. Give each item an icon. On macOS it is
+  /// shown as [inline].
   palette,
 }
 
-/// The size of the items of a [CNPopupMenuSubmenu] (iOS 16+). Smaller sizes
-/// fit several items on one row; [CNPopupMenuElementSize.small] shows their
-/// icons only.
+/// The size of the items of a [CNPopupMenuSubmenu] (iOS only). Smaller
+/// sizes fit several items on one row; [CNPopupMenuElementSize.small] shows
+/// their icons only.
 enum CNPopupMenuElementSize {
   /// The size the system picks. The default.
   automatic,
@@ -128,8 +122,7 @@ enum CNPopupMenuElementSize {
 /// (see [style]).
 ///
 /// On iOS it is a `UIMenu` nested in the button's menu, on macOS an
-/// `NSMenuItem` with a submenu, and in the `CupertinoActionSheet` fallback a
-/// row that opens a second sheet. Submenus can contain submenus.
+/// `NSMenuItem` with a submenu. Submenus can contain submenus.
 ///
 /// Selecting an item inside it calls [CNPopupMenuButton.onPathSelected] with
 /// the item's full path, and [CNPopupMenuButton.onSelected] with the index of
@@ -158,15 +151,14 @@ class CNPopupMenuSubmenu extends CNPopupMenuEntry {
 
   /// Optional second line shown under the [label].
   ///
-  /// `UIMenu.subtitle` on iOS, `NSMenuItem.subtitle` on macOS 14.4+, and a
-  /// smaller second line in the `CupertinoActionSheet` fallback.
+  /// `UIMenu.subtitle` on iOS, `NSMenuItem.subtitle` on macOS.
   final String? subtitle;
 
   /// Optional SF Symbol shown before the label.
   /// Priority: [imageAsset] > [customIcon] > [icon]
   final CNSymbol? icon;
 
-  /// Optional custom icon from CupertinoIcons, Icons, or any IconData.
+  /// Optional custom icon from any IconData.
   /// If provided, this takes precedence over [icon] but not [imageAsset].
   final IconData? customIcon;
 
@@ -184,20 +176,21 @@ class CNPopupMenuSubmenu extends CNPopupMenuEntry {
 
   /// Whether the items open as a nested menu, or show in the parent menu as
   /// a section or a row of icons. Inline and palette items report the same
-  /// paths as nested ones. In the action sheet fallback they are listed in
-  /// place under the label.
+  /// paths as nested ones.
   final CNPopupMenuSubmenuStyle style;
 
-  /// The size of the items (iOS 16+), mostly for [CNPopupMenuSubmenuStyle.inline]
-  /// sections. Ignored on macOS and in the action sheet fallback.
+  /// The size of the items, mostly for [CNPopupMenuSubmenuStyle.inline]
+  /// sections. Ignored on macOS.
   final CNPopupMenuElementSize elementSize;
 }
 
 // Reusable style enum for buttons across widgets (popup menu, future CNButton, ...)
 
-/// A Cupertino-native popup menu button.
+/// A native popup menu button.
 ///
-/// On iOS/macOS this embeds a native popup button and shows a native menu.
+/// Embeds a native button (a `UIButton` on iOS, an `NSButton` on macOS) that
+/// shows a native menu. Throws [UnsupportedError] on any platform but iOS
+/// and macOS.
 class CNPopupMenuButton extends StatefulWidget {
   /// Creates a text-labeled popup menu button.
   ///
@@ -291,7 +284,7 @@ class CNPopupMenuButton extends StatefulWidget {
   /// Priority: [buttonImageAsset] > [buttonCustomIcon] > [buttonIcon]
   final CNSymbol? buttonIcon;
 
-  /// Optional custom icon from CupertinoIcons, Icons, or any IconData for the button.
+  /// Optional custom icon from any IconData for the button.
   /// If provided, this takes precedence over [buttonIcon] but not [buttonImageAsset].
   final IconData? buttonCustomIcon;
 
@@ -313,7 +306,7 @@ class CNPopupMenuButton extends StatefulWidget {
   final bool round; // internal: text=false, icon=true
 
   /// Where the icon goes relative to [buttonLabel] when the button has both
-  /// (iOS 15+; on macOS the button's image position).
+  /// (on macOS the button's image position).
   final CNImagePlacement imagePlacement;
 
   /// The gap between the icon and [buttonLabel], in points. Null keeps the
@@ -353,7 +346,7 @@ class CNPopupMenuButton extends StatefulWidget {
   /// style's colour.
   final Color? labelColorDark;
 
-  /// iOS 26+: whether the button is left out of the menu's morph.
+  /// iOS: whether the button is left out of the menu's morph.
   ///
   /// By default the system morphs the button into its menu: the button
   /// disappears as the menu grows out of it and morphs back in when the
@@ -364,8 +357,7 @@ class CNPopupMenuButton extends StatefulWidget {
   /// the button under it. macOS menus never hide their button.
   final bool keepsSourceVisible;
 
-  /// Called each time the menu is about to show, as
-  /// `PopupMenuButton.onOpened` is.
+  /// Called each time the menu is about to show.
   final VoidCallback? onOpened;
 
   /// Called each time the menu has closed, whether or not an item was
@@ -397,7 +389,7 @@ class CNPopupMenuButton extends StatefulWidget {
   /// Required when [items] contain a [CNPopupMenuSubmenu].
   final ValueChanged<List<int>>? onPathSelected;
 
-  /// Tint color for the control.
+  /// Tint color for the control. Null keeps the native view's own.
   final Color? tint;
 
   /// Control height; icon mode uses diameter semantics.
@@ -415,10 +407,9 @@ class CNPopupMenuButton extends StatefulWidget {
   /// the button. When the menu opens upward, this means item 1 appears at the
   /// bottom. Set to true to always display items 1,2,3,4 from top to bottom.
   ///
-  /// On iOS 16+ this uses the system's fixed menu order
+  /// This uses the system's fixed menu order
   /// (`preferredMenuElementOrder = .fixed`), which also keeps the order of
-  /// submenus. On iOS 15 the top-level items are reversed when the button is
-  /// in the lower part of the screen; submenus keep the system order there.
+  /// submenus.
   final bool preserveTopToBottomOrder;
 
   /// When true (default), destroys the native popup menu's PlatformView while a
@@ -426,7 +417,7 @@ class CNPopupMenuButton extends StatefulWidget {
   /// iOS hybrid-composition z-order bleed (Issue #53) where a host-page
   /// CN-widget's pixels leak through a sheet that also contains a CN-widget.
   /// Requires `CNTabBarRouteObserver()` to be registered in the app's
-  /// `navigatorObservers`. No effect on iOS < 26 / non-iOS (Flutter fallback).
+  /// `navigatorObservers`. No effect on macOS.
   ///
   /// When false, the native view stays while a modal (a dialog, popup or
   /// sheet) is up, and its Liquid Glass glow is clipped to the view's bounds
@@ -518,17 +509,7 @@ class _CNPopupMenuButtonState extends State<CNPopupMenuButton>
   // HaloContainmentMixin.
 
   bool get _isDark => ThemeHelper.isDark(context);
-  // Regular and clear glass resolve their content foreground from the
-  // material's automatic appearance, so no accent fallback is applied.
-  Color? get _effectiveTint {
-    final tint = widget.tint;
-    if (tint != null ||
-        (widget.buttonStyle != CNButtonStyle.glass &&
-            widget.buttonStyle != CNButtonStyle.clearGlass)) {
-      return tint ?? ThemeHelper.getPrimaryColor(context);
-    }
-    return null;
-  }
+  Color? get _effectiveTint => widget.tint;
 
   @override
   void initState() {
@@ -636,19 +617,7 @@ class _CNPopupMenuButtonState extends State<CNPopupMenuButton>
 
   @override
   Widget build(BuildContext context) {
-    // Check if we should use native platform view
-    final isIOSOrMacOS =
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-    // An NSButton and NSMenu on every macOS, a UIButton menu on iOS 26+.
-    final shouldUseNative =
-        isIOSOrMacOS && PlatformVersion.shouldUseNativeControls;
-
-    // Fallback to Flutter widgets for non-iOS/macOS or iOS < 26
-    if (!shouldUseNative) {
-      // For both non-iOS/macOS and iOS < 26, use CupertinoActionSheet
-      return _buildCupertinoFallback(context);
-    }
+    requireApplePlatform('CNPopupMenuButton');
 
     // Issue #53 fix: when a modal is presented above our host route, destroy
     // the native popup menu's PlatformView so it's removed from the shared
@@ -737,7 +706,7 @@ class _CNPopupMenuButtonState extends State<CNPopupMenuButton>
       buttonIconBytes = await iconDataToImageBytes(
         widget.buttonCustomIcon!,
         size: widget.buttonIcon?.size ?? 20.0,
-        color: widget.buttonCustomIconColor ?? CupertinoColors.white,
+        color: widget.buttonCustomIconColor ?? const Color(0xFFFFFFFF),
       );
     }
 
@@ -1229,83 +1198,5 @@ class _CNPopupMenuButtonState extends State<CNPopupMenuButton>
     try {
       await ch.invokeMethod('setPressed', {'pressed': pressed});
     } catch (_) {}
-  }
-
-  Widget _buildCupertinoFallback(BuildContext context) {
-    // For iOS < 26 and non-iOS/macOS, use CupertinoActionSheet
-    final label = widget.semanticLabel;
-    if (label != null) {
-      return Semantics(
-        label: label,
-        button: true,
-        excludeSemantics: true,
-        child: _buildCupertinoFallbackButton(context),
-      );
-    }
-    return _buildCupertinoFallbackButton(context);
-  }
-
-  Widget _buildCupertinoFallbackButton(BuildContext context) {
-    return SizedBox(
-      height: widget.height,
-      width: widget.isIconButton && widget.round
-          ? (widget.width ?? widget.height)
-          : null,
-      child: CupertinoButton(
-        padding: widget.isIconButton
-            ? const EdgeInsets.all(4)
-            : const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        onPressed: () async {
-          widget.onOpened?.call();
-          final path = await showPopupMenuFallbackSheet(
-            context,
-            widget.items,
-            title: widget.buttonLabel,
-          );
-          widget.onClosed?.call();
-          if (path != null) _dispatchSelection(path);
-        },
-        child: widget.isIconButton
-            ? (widget.buttonIcon != null
-                  ? CNIcon(
-                      symbol: widget.buttonIcon,
-                      size: widget.buttonIcon!.size,
-                      color: widget.buttonIcon!.color,
-                    )
-                  : const SizedBox.shrink())
-            : _fallbackLabel(),
-      ),
-    );
-  }
-
-  /// The fallback's label, with the icon next to it and the label style.
-  Widget _fallbackLabel() {
-    final text = Text(
-      widget.buttonLabel ?? '',
-      style: TextStyle(
-        fontFamily: widget.labelFontFamily,
-        fontSize: widget.labelFontSize,
-        fontWeight: widget.labelFontWeight,
-        color:
-            (_isDark ? widget.labelColorDark : widget.labelColorLight) ??
-            widget.labelColor,
-      ),
-    );
-    final symbol = widget.buttonIcon;
-    if (symbol == null) return text;
-    final icon = CNIcon(symbol: symbol, size: symbol.size, color: symbol.color);
-    final gap = widget.imagePadding ?? 6;
-    final vertical =
-        widget.imagePlacement == CNImagePlacement.top ||
-        widget.imagePlacement == CNImagePlacement.bottom;
-    final first =
-        widget.imagePlacement == CNImagePlacement.leading ||
-        widget.imagePlacement == CNImagePlacement.top;
-    final children = first
-        ? <Widget>[icon, SizedBox(width: gap, height: gap), text]
-        : <Widget>[text, SizedBox(width: gap, height: gap), icon];
-    return vertical
-        ? Column(mainAxisSize: MainAxisSize.min, children: children)
-        : Row(mainAxisSize: MainAxisSize.min, children: children);
   }
 }

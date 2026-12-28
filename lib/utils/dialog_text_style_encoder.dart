@@ -3,16 +3,6 @@ import 'package:flutter/widgets.dart';
 import '../channel/params.dart';
 import '../style/dialog_text_style.dart';
 
-/// [style] without its colour, for a destructive button, which keeps the
-/// system red.
-TextStyle? dialogStyleWithoutColor(TextStyle? style) => style == null
-    ? null
-    : TextStyle(
-        fontFamily: style.fontFamily,
-        fontSize: style.fontSize,
-        fontWeight: style.fontWeight,
-      );
-
 /// The `textStyle` of a dialog's show payload, or null for the system look.
 Map<String, Object?>? encodeDialogTextStyle(
   BuildContext context, {

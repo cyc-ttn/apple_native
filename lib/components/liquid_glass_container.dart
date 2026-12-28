@@ -6,15 +6,14 @@ import '../channel/params.dart';
 import '../style/glass_effect.dart';
 import '../utils/modal_hide_mixin.dart';
 import '../utils/theme_helper.dart';
+import '../utils/platform_guard.dart';
 import '../utils/platform_view_guard.dart';
-import '../utils/version_detector.dart';
 
 /// A container that applies Liquid Glass effects to its child widget.
 ///
-/// On iOS 26+ this uses native SwiftUI rendering to apply the glass effect,
-/// on macOS 26+ AppKit's `NSGlassEffectView`, and on macOS 12–15 an
-/// `NSVisualEffectView`, the translucent material that preceded Liquid
-/// Glass. On older iOS and other platforms, the child is returned unchanged.
+/// On iOS this uses native SwiftUI rendering to apply the glass effect, on
+/// macOS AppKit's `NSGlassEffectView`. Throws [UnsupportedError] on any
+/// platform but iOS and macOS.
 ///
 /// The glass takes the size of [child]: in a parent that stretches its
 /// children, such as a [ListView], wrap it in an [Align] to keep it to the
@@ -42,8 +41,7 @@ class LiquidGlassContainer extends StatefulWidget {
   /// iOS hybrid-composition z-order bleed (Issue #53) where host-page
   /// PlatformView pixels leak through a sheet that also contains a
   /// CN-widget. Requires `CNTabBarRouteObserver()` to be registered in the
-  /// app's `navigatorObservers`. No effect on iOS < 26 / non-iOS (fallback
-  /// path returns the child unchanged).
+  /// app's `navigatorObservers`.
   ///
   /// When false, the native view stays while a modal (a dialog, popup or
   /// sheet) is up, and its Liquid Glass glow is clipped to the view's bounds
@@ -114,17 +112,7 @@ class _LiquidGlassContainerState extends State<LiquidGlassContainer>
 
   @override
   Widget build(BuildContext context) {
-    final isIOSOrMacOS =
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-    // Liquid Glass on iOS 26+ and macOS 26+; before macOS 26 the macOS view
-    // is the translucent material that preceded it.
-    final shouldUseNative =
-        isIOSOrMacOS && PlatformVersion.shouldUseNativeControls;
-
-    if (!shouldUseNative) {
-      return widget.child;
-    }
+    requireApplePlatform('LiquidGlassContainer');
 
     if (!PlatformViewGuard.isReady) {
       PlatformViewGuard.ensureScheduled();

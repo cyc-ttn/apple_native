@@ -1,7 +1,6 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show MaterialApp, Scaffold;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -32,8 +31,14 @@ class _HostState extends State<_Host> {
 
   @override
   Widget build(BuildContext context) => CupertinoApp(
-    theme: CupertinoThemeData(brightness: widget.brightness),
-    home: Center(child: widget.build(this)),
+    home: Builder(
+      builder: (context) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(platformBrightness: widget.brightness),
+        child: Center(child: widget.build(this)),
+      ),
+    ),
   );
 }
 
@@ -51,312 +56,41 @@ void nativeTest(
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
-  }, skip: !PlatformVersion.shouldUseNativeGlass);
+  });
 }
 
 void main() {
-  group('CNDatePicker fallback', () {
-    // Android, so the picker takes its Flutter fallback in the test host.
-    final android = TargetPlatformVariant.only(TargetPlatform.android);
+  testWidgets('throws UnsupportedError off iOS and macOS', (tester) async {
+    await tester.pumpWidget(
+      _Host(
+        build: (s) => CNDatePicker(value: s.value, onChanged: s.set),
+      ),
+    );
+    expect(tester.takeException(), isUnsupportedError);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-    testWidgets('the compact pill shows the date, Material formatted', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: CNDatePicker(
-                value: DateTime(2026, 11, 3, 9, 41),
-                onChanged: (_) {},
-              ),
-            ),
-          ),
-        ),
-      );
-      expect(find.text('Nov 3, 2026'), findsOneWidget);
-      expect(find.byType(CupertinoDatePicker), findsNothing);
-    }, variant: android);
-
-    testWidgets('date and time are two pills, Cupertino formatted', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        CupertinoApp(
-          home: Center(
-            child: CNDatePicker(
-              value: DateTime(2026, 11, 3, 21, 5),
-              mode: CNDatePickerMode.dateAndTime,
-              onChanged: (_) {},
-            ),
-          ),
-        ),
-      );
-      expect(find.text('November 3, 2026'), findsOneWidget);
-      expect(find.text('9:05 PM'), findsOneWidget);
-    }, variant: android);
-
-    testWidgets('a pill fits in a Row and opens a picker of its part', (
-      tester,
-    ) async {
-      final host = GlobalKey<_HostState>();
-      await tester.pumpWidget(
-        _Host(
-          key: host,
-          build: (s) => Row(
-            children: [
-              const Expanded(child: Text('When')),
-              CNDatePicker(
-                value: s.value,
-                mode: CNDatePickerMode.dateAndTime,
-                onChanged: s.set,
-              ),
-            ],
-          ),
-        ),
-      );
-      expect(tester.takeException(), isNull);
-
-      await tester.tap(find.text('9:41 AM'));
-      await tester.pumpAndSettle();
-      final picker = tester.widget<CupertinoDatePicker>(
-        find.byType(CupertinoDatePicker),
-      );
-      expect(picker.mode, CupertinoDatePickerMode.time);
-
-      // The time pill keeps the day; seconds are cleared.
-      picker.onDateTimeChanged(DateTime(2026, 11, 3, 14, 20));
-      await tester.pump();
-      expect(host.currentState!.changes.single, DateTime(2026, 11, 3, 14, 20));
-      expect(find.text('2:20 PM'), findsOneWidget);
-    }, variant: android);
-
-    testWidgets('a disabled pill does not open', (tester) async {
-      await tester.pumpWidget(
-        CupertinoApp(
-          home: Center(
-            child: CNDatePicker(
-              value: DateTime(2026, 11, 3),
-              enabled: false,
-              onChanged: (_) {},
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.text('November 3, 2026'));
-      await tester.pumpAndSettle();
-      expect(find.byType(CupertinoDatePicker), findsNothing);
-    }, variant: android);
-
-    testWidgets('wheels and inline are wheels; year and month always is', (
-      tester,
-    ) async {
-      for (final (mode, style, expected) in [
-        (
-          CNDatePickerMode.date,
-          CNDatePickerStyle.wheels,
-          CupertinoDatePickerMode.date,
-        ),
-        (
-          CNDatePickerMode.dateAndTime,
-          CNDatePickerStyle.inline,
-          CupertinoDatePickerMode.dateAndTime,
-        ),
-        (
-          CNDatePickerMode.yearAndMonth,
-          CNDatePickerStyle.compact,
-          CupertinoDatePickerMode.monthYear,
-        ),
-      ]) {
-        await tester.pumpWidget(
-          CupertinoApp(
-            home: Center(
-              child: CNDatePicker(
-                value: DateTime(2026, 11, 3),
-                mode: mode,
-                style: style,
-                onChanged: (_) {},
-              ),
-            ),
-          ),
-        );
-        final picker = tester.widget<CupertinoDatePicker>(
-          find.byType(CupertinoDatePicker),
-        );
-        expect(picker.mode, expected, reason: '$mode / $style');
-        expect(tester.getSize(find.byType(CupertinoDatePicker)).height, 216);
-      }
-    }, variant: android);
-
-    testWidgets('date mode keeps the time of day of the value', (tester) async {
-      final host = GlobalKey<_HostState>();
-      await tester.pumpWidget(
-        _Host(
-          key: host,
-          build: (s) => CNDatePicker(
-            value: s.value,
-            style: CNDatePickerStyle.wheels,
-            onChanged: s.set,
-          ),
-        ),
-      );
-      tester
-          .widget<CupertinoDatePicker>(find.byType(CupertinoDatePicker))
-          .onDateTimeChanged(DateTime(2026, 12, 25));
-      expect(
-        host.currentState!.changes.single,
-        DateTime(2026, 12, 25, 9, 41, 27),
-      );
-    }, variant: android);
-
-    testWidgets('a UTC value is shown and reported in UTC', (tester) async {
-      DateTime? reported;
-      await tester.pumpWidget(
-        CupertinoApp(
-          home: Center(
-            child: CNDatePicker(
-              value: DateTime.utc(2026, 11, 3, 23, 30),
-              mode: CNDatePickerMode.dateAndTime,
-              style: CNDatePickerStyle.wheels,
-              onChanged: (v) => reported = v,
-            ),
-          ),
-        ),
-      );
-      final picker = tester.widget<CupertinoDatePicker>(
-        find.byType(CupertinoDatePicker),
-      );
-      // The wheels show the UTC wall clock, whatever the host's zone.
-      expect(picker.initialDateTime, DateTime(2026, 11, 3, 23, 30));
-
-      picker.onDateTimeChanged(DateTime(2026, 11, 4, 6, 15));
-      expect(reported, DateTime.utc(2026, 11, 4, 6, 15));
-      expect(reported!.isUtc, isTrue);
-    }, variant: android);
-
-    testWidgets('the start value is put inside the limits and on the step', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        CupertinoApp(
-          home: Center(
-            child: CNDatePicker(
-              value: DateTime(2026, 11, 3, 9, 41),
-              mode: CNDatePickerMode.time,
-              style: CNDatePickerStyle.wheels,
-              minuteInterval: 15,
-              onChanged: (_) {},
-            ),
-          ),
-        ),
-      );
-      expect(
-        tester
-            .widget<CupertinoDatePicker>(find.byType(CupertinoDatePicker))
-            .initialDateTime,
-        DateTime(2026, 11, 3, 9, 30),
-      );
-
-      await tester.pumpWidget(
-        CupertinoApp(
-          home: Center(
-            child: CNDatePicker(
-              key: UniqueKey(),
-              value: DateTime(2026, 1, 1),
-              style: CNDatePickerStyle.wheels,
-              minimumDate: DateTime(2026, 11, 1),
-              maximumDate: DateTime(2026, 11, 30),
-              onChanged: (_) {},
-            ),
-          ),
-        ),
-      );
-      expect(tester.takeException(), isNull);
-      expect(
-        tester
-            .widget<CupertinoDatePicker>(find.byType(CupertinoDatePicker))
-            .initialDateTime,
-        DateTime(2026, 11, 1),
-      );
-    }, variant: android);
-
-    testWidgets('an outside value change moves the wheels', (tester) async {
-      final host = GlobalKey<_HostState>();
-      await tester.pumpWidget(
-        _Host(
-          key: host,
-          build: (s) => CNDatePicker(
-            value: s.value,
-            style: CNDatePickerStyle.wheels,
-            onChanged: s.set,
-          ),
-        ),
-      );
-      final first = tester.state(find.byType(CupertinoDatePicker));
-
-      // A change the picker reported itself keeps its state.
-      tester
-          .widget<CupertinoDatePicker>(find.byType(CupertinoDatePicker))
-          .onDateTimeChanged(DateTime(2026, 11, 4));
-      await tester.pump();
-      expect(tester.state(find.byType(CupertinoDatePicker)), same(first));
-
-      host.currentState!.rebuild(
-        () => host.currentState!.value = DateTime(2027, 3, 1),
-      );
-      await tester.pump();
-      final moved = tester.widget<CupertinoDatePicker>(
-        find.byType(CupertinoDatePicker),
-      );
-      expect(tester.state(find.byType(CupertinoDatePicker)), isNot(first));
-      expect(moved.initialDateTime, DateTime(2027, 3, 1));
-    }, variant: android);
-
-    testWidgets('semanticLabel names the fallback', (tester) async {
-      final semantics = tester.ensureSemantics();
-      await tester.pumpWidget(
-        CupertinoApp(
-          home: Center(
-            child: CNDatePicker(
-              value: DateTime(2026, 11, 3),
-              semanticLabel: 'Birthday',
-              onChanged: (_) {},
-            ),
-          ),
-        ),
-      );
-      expect(find.bySemanticsLabel('Birthday'), findsOneWidget);
-      expect(
-        find.semantics.byValue('November 3, 2026'),
-        findsOneWidget,
-        reason: 'the pill reads the value as a button',
-      );
-      semantics.dispose();
-    }, variant: android);
-
-    test('minuteInterval must divide 60', () {
-      expect(
-        () => CNDatePicker(
-          value: DateTime(2026),
-          minuteInterval: 7,
-          onChanged: (_) {},
-        ),
-        throwsAssertionError,
-      );
-      expect(
-        () => CNDatePicker(
-          value: DateTime(2026),
-          minuteInterval: 60,
-          onChanged: (_) {},
-        ),
-        throwsAssertionError,
-      );
-      CNDatePicker(
+  test('minuteInterval must divide 60', () {
+    expect(
+      () => CNDatePicker(
         value: DateTime(2026),
-        minuteInterval: 30,
+        minuteInterval: 7,
         onChanged: (_) {},
-      );
-    });
+      ),
+      throwsAssertionError,
+    );
+    expect(
+      () => CNDatePicker(
+        value: DateTime(2026),
+        minuteInterval: 60,
+        onChanged: (_) {},
+      ),
+      throwsAssertionError,
+    );
+    CNDatePicker(
+      value: DateTime(2026),
+      minuteInterval: 30,
+      onChanged: (_) {},
+    );
   });
 
   group('CNDatePicker native', () {
@@ -748,7 +482,7 @@ void main() {
       expect(sent('setStyle').single.arguments, {'tint': 0xFF34C759});
     });
 
-    nativeTest('a theme change sends setBrightness once', (tester) async {
+    nativeTest('a brightness change sends setBrightness once', (tester) async {
       mockNative(tester);
       Widget app(Brightness b) => _Host(
         key: const ValueKey('host'),

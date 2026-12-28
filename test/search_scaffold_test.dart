@@ -1,6 +1,6 @@
-import 'package:cupertino_native_better/components/toolbar.dart'
+import 'package:apple_native/components/toolbar.dart'
     show debugResetCNToolbarWindow;
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -130,14 +130,12 @@ void main() {
   );
 
   testWidgets(
-    'other platforms: a CupertinoTabScaffold',
+    'other platforms: throws UnsupportedError',
     (tester) async {
       final search = CNTabBarSearchController();
       addTearDown(search.dispose);
       await tester.pumpWidget(_Host(log: [], search: search));
-      expect(find.byType(CupertinoTabScaffold), findsOneWidget);
-      expect(find.byType(CNToolbar), findsNothing);
-      await tester.pump(const Duration(seconds: 1));
+      expect(tester.takeException(), isUnsupportedError);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );

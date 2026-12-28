@@ -1,4 +1,4 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -157,7 +157,6 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       debugDefaultTargetPlatformOverride = null;
     },
-    skip: !PlatformVersion.shouldUseNativeGlass,
   );
 
   testWidgets(
@@ -213,7 +212,6 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       debugDefaultTargetPlatformOverride = null;
     },
-    skip: !PlatformVersion.shouldUseNativeGlass,
   );
 
   testWidgets(
@@ -269,7 +267,6 @@ void main() {
       _pageScale.value = 1;
       debugDefaultTargetPlatformOverride = null;
     },
-    skip: !PlatformVersion.shouldUseNativeGlass,
   );
 
   testWidgets('a sliding sheet is measured where it will be next frame', (

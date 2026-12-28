@@ -138,7 +138,7 @@ class CNFoldableState {
     this.regions = const <CNReservedRegion>[],
   });
 
-  /// The state on platforms and OS versions without foldable APIs: no hinge,
+  /// The state on macOS and on iOS versions without foldable APIs: no hinge,
   /// no vertical bar, no regions.
   static const CNFoldableState unsupported = CNFoldableState();
 
@@ -272,8 +272,8 @@ class CNFoldableState {
 ///
 /// Without a scope, call [start] and [stop] yourself and listen to [state].
 ///
-/// Needs iOS 27.1 and a plugin build with the iOS 27.1 SDK (Xcode 27.1). Every
-/// other platform reports [CNFoldableState.unsupported].
+/// Needs iOS 27.1 and a plugin build with the iOS 27.1 SDK (Xcode 27.1).
+/// macOS and earlier iOS versions report [CNFoldableState.unsupported].
 class CNFoldable {
   CNFoldable._();
 

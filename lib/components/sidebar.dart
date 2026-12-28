@@ -1,11 +1,12 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../channel/params.dart';
 import '../style/sf_symbol.dart';
 import '../utils/icon_renderer.dart';
+import '../utils/platform_guard.dart';
 import '../utils/theme_helper.dart';
 import 'tab_bar.dart' show CNTabBarItem;
 import 'tab_rail.dart';
@@ -38,8 +39,8 @@ class CNSidebarItem {
   /// The SF Symbol while the row is selected. Defaults to [sfSymbol].
   final CNSymbol? activeSfSymbol;
 
-  /// A Flutter icon (`CupertinoIcons`, `Icons`…) drawn as a template
-  /// image, tinted like a symbol. Takes precedence over [sfSymbol].
+  /// An icon from an icon font the app ships, drawn as a template image,
+  /// tinted like a symbol. Takes precedence over [sfSymbol].
   final IconData? customIcon;
 
   /// [customIcon] while the row is selected. Defaults to [customIcon].
@@ -115,10 +116,10 @@ class CNSidebarSection {
 /// symbols or images, badges, and one selected row.
 ///
 /// On macOS it is AppKit's sidebar, SwiftUI's `List` in the sidebar style,
-/// in a platform view: Liquid Glass on macOS 26 and later, the vibrant
-/// sidebar material before. The rows follow the system's sidebar metrics
-/// and the accent colour (or [tint]); arrow keys move the selection once the
-/// list has the keyboard focus, and VoiceOver reads each row with its badge.
+/// in a platform view, in Liquid Glass. The rows follow the system's
+/// sidebar metrics and the accent colour (or [tint]); arrow keys move the
+/// selection once the list has the keyboard focus, and VoiceOver reads each
+/// row with its badge.
 ///
 /// Put it where a sidebar belongs, at the leading edge beside the content,
 /// for example in a `Row` with a fixed width such as [width]. For a sidebar
@@ -127,9 +128,9 @@ class CNSidebarSection {
 /// sidebar.
 ///
 /// iOS has no standalone sidebar control: there the rows are drawn by a
-/// [CNTabRail] in its sidebar style (native Liquid Glass on iOS 26 and
-/// later, a Cupertino fallback before), without the section headers. Other
-/// platforms get the same fallback.
+/// [CNTabRail] in its sidebar style (native Liquid Glass), without the
+/// section headers. Throws [UnsupportedError] on any platform but iOS and
+/// macOS.
 ///
 /// ```dart
 /// CNSidebar(
@@ -171,7 +172,7 @@ class CNSidebar extends StatefulWidget {
   final ValueChanged<int> onSelected;
 
   /// Colour of the icons and of the selected row. Defaults to the system
-  /// accent colour on macOS and to the theme's primary colour elsewhere.
+  /// accent colour.
   final Color? tint;
 
   /// Shows only the icons, each row's title as its tooltip and VoiceOver
@@ -351,6 +352,7 @@ class _CNSidebarState extends State<CNSidebar> {
 
   @override
   Widget build(BuildContext context) {
+    requireApplePlatform('CNSidebar');
     if (!_useMacView) return _rail();
     final params = _creationParams;
     if (params == null) return const SizedBox.expand();
@@ -366,8 +368,8 @@ class _CNSidebarState extends State<CNSidebar> {
     );
   }
 
-  /// iOS and other platforms: a [CNTabRail] in its sidebar style, the rows
-  /// of every section one after another.
+  /// iOS: a [CNTabRail] in its sidebar style, the rows of every section
+  /// one after another.
   Widget _rail() {
     final items = <CNTabBarItem>[
       for (final section in widget.sections)

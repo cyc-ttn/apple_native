@@ -1,4 +1,4 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -115,9 +115,12 @@ void main() {
     expect(args['dismissible'], isTrue);
   });
 
-  test('does nothing outside iOS and macOS', () async {
+  test('throws outside iOS and macOS', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    expect(await CNNativeSheet.show(pages: pages), isFalse);
+    await expectLater(
+      CNNativeSheet.show(pages: pages),
+      throwsUnsupportedError,
+    );
     expect(calls, isEmpty);
     expect(CNNativeSheet.isShown, isFalse);
   });

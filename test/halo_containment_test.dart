@@ -1,4 +1,4 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -186,7 +186,6 @@ void main() {
           expect(sent[name], <bool>[true, false], reason: 'off once gone');
           await finish(tester);
         },
-        skip: !PlatformVersion.shouldUseNativeGlass,
       );
 
       testWidgets(
@@ -214,7 +213,6 @@ void main() {
           expect(sent[sent.keys.last]!.last, isFalse);
           await finish(tester);
         },
-        skip: !PlatformVersion.shouldUseNativeGlass,
       );
 
       for (final autoHide in <bool>[true, false]) {
@@ -262,7 +260,6 @@ void main() {
             );
             await finish(tester);
           },
-          skip: !PlatformVersion.shouldUseNativeGlass,
         );
       }
 
@@ -291,7 +288,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(sent[name], <bool>[true, false, true, false]);
         await finish(tester);
-      }, skip: !PlatformVersion.shouldUseNativeGlass);
+      });
     });
   }
 
@@ -321,7 +318,6 @@ void main() {
       await tester.pumpAndSettle();
       await finish(tester);
     },
-    skip: !PlatformVersion.shouldUseNativeGlass,
   );
 
   testWidgets(
@@ -357,6 +353,5 @@ void main() {
       await tester.pumpAndSettle();
       await finish(tester);
     },
-    skip: !PlatformVersion.shouldUseNativeGlass,
   );
 }

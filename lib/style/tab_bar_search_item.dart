@@ -4,15 +4,13 @@ import 'sf_symbol.dart';
 /// Configuration for a search tab in [CNTabBar].
 ///
 /// When provided to [CNTabBar.searchItem], this adds a dedicated search tab:
-/// - On iOS 26+ it is the system search tab (`UITabBarItem` with the
-///   `.search` system item), the last tab of the bar. Tapping it (or
-///   `CNTabBarSearchController.activateSearch()`)
-///   selects it and calls [onSearchActiveChanged] with true. The bar has no
-///   search field of its own, so the app shows its search UI (for example a
-///   `CNSearchBar`) while search is active. For the system search field in
-///   the tab bar, use `CNTabBarNative`.
-/// - Below iOS 26 the Flutter bar expands the button into a search field and
-///   collapses the other tabs to icon-only mode during search.
+/// the system search tab (`UITabBarItem` with the `.search` system item),
+/// the last tab of the bar. Tapping it (or
+/// `CNTabBarSearchController.activateSearch()`) selects it and calls
+/// [onSearchActiveChanged] with true. The bar has no search field of its
+/// own, so the app shows its search UI (for example a `CNSearchBar`) while
+/// search is active. For the system search field in the tab bar, use
+/// `CNTabBarNative`.
 ///
 /// Example:
 /// ```dart
@@ -24,7 +22,7 @@ import 'sf_symbol.dart';
 ///     onSearchSubmit: (query) => executeSearch(query),
 ///     style: CNTabBarSearchStyle(
 ///       iconSize: 22,
-///       activeIconColor: Colors.blue,
+///       activeIconColor: Color(0xFF007AFF),
 ///       searchBarPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
 ///     ),
 ///   ),

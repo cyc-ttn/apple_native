@@ -1,5 +1,5 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
-import 'package:cupertino_native_better/utils/native_context_menu.dart';
+import 'package:apple_native/apple_native.dart';
+import 'package:apple_native/utils/native_context_menu.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -52,21 +52,27 @@ void main() {
     final selected = <List<int>>[];
     await tester.pumpWidget(
       CupertinoApp(
-        theme: CupertinoThemeData(brightness: brightness),
-        home: CupertinoPageScaffold(
-          child: Center(
-            child: CNContextMenu(
-              enabled: enabled,
-              enableHapticFeedback: false,
-              items: items,
-              onSelected: selected.add,
-              child: GestureDetector(
-                onTap: onChildTap,
-                child: Container(
-                  key: childKey,
-                  width: 200,
-                  height: 100,
-                  color: const Color(0xFF007AFF),
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(platformBrightness: brightness),
+            child: CupertinoPageScaffold(
+              child: Center(
+                child: CNContextMenu(
+                  enabled: enabled,
+                  enableHapticFeedback: false,
+                  items: items,
+                  onSelected: selected.add,
+                  child: GestureDetector(
+                    onTap: onChildTap,
+                    child: Container(
+                      key: childKey,
+                      width: 200,
+                      height: 100,
+                      color: const Color(0xFF007AFF),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -257,24 +263,6 @@ void main() {
       });
     });
 
-    testWidgets('below iOS 17.4 the menu falls back to an action sheet', (
-      tester,
-    ) async {
-      mockChannel((call) async => throw PlatformException(code: 'unavailable'));
-      await _withPlatform(TargetPlatform.iOS, () async {
-        final selected = await pumpMenu(tester);
-        await tester.longPress(find.byKey(childKey));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(CupertinoActionSheet), findsOneWidget);
-        await tester.tap(find.text('Share'));
-        await tester.pumpAndSettle();
-        expect(selected, [
-          [1],
-        ]);
-      });
-    });
-
     testWidgets('the semantics long press opens the menu', (tester) async {
       final calls = mockChannel((call) async => null);
       await _withPlatform(TargetPlatform.iOS, () async {
@@ -294,25 +282,12 @@ void main() {
     });
   });
 
-  group('CNContextMenu elsewhere', () {
-    testWidgets('a long press shows the action sheet fallback', (tester) async {
-      final calls = mockChannel((call) async => null);
-      await _withPlatform(TargetPlatform.android, () async {
-        final selected = await pumpMenu(tester);
-        await tester.longPress(find.byKey(childKey));
-        await tester.pumpAndSettle();
-
-        expect(calls, isEmpty);
-        expect(find.byType(CupertinoActionSheet), findsOneWidget);
-        // The submenu opens a second sheet with its own items.
-        await tester.tap(find.text('Move to'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Family'));
-        await tester.pumpAndSettle();
-        expect(selected, [
-          [3, 1],
-        ]);
-      });
+  testWidgets('throws UnsupportedError off iOS and macOS', (tester) async {
+    final calls = mockChannel((call) async => null);
+    await _withPlatform(TargetPlatform.android, () async {
+      await pumpMenu(tester);
+      expect(tester.takeException(), isUnsupportedError);
+      expect(calls, isEmpty);
     });
   });
 }

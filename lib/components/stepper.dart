@@ -1,23 +1,20 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import '../channel/params.dart';
-import '../utils/version_detector.dart';
 import '../utils/theme_helper.dart';
 import '../utils/modal_hide_mixin.dart';
+import '../utils/platform_guard.dart';
 
-/// A Cupertino-native stepper: a − / + control that changes a number by a
-/// fixed [step].
+/// The system stepper: a − / + control that changes a number by a fixed
+/// [step].
 ///
-/// On iOS 26+ this embeds the system stepper through a platform view, as a
-/// SwiftUI `Stepper`: it draws the same control as `UIStepper`, which on
-/// iOS 26+ ignores a tint and has no disabled look. On every macOS it
-/// embeds an `NSStepper` (the small up/down arrows that sit next to a text
-/// field). Below iOS 26 and on other platforms it draws a Flutter stepper
-/// shaped like the iOS 18 `UIStepper`.
+/// On iOS this embeds the system stepper through a platform view, as a
+/// SwiftUI `Stepper`: it draws the same control as `UIStepper`, which
+/// ignores a tint and has no disabled look. On macOS it embeds an
+/// `NSStepper` (the small up/down arrows that sit next to a text field).
+/// Throws [UnsupportedError] on any platform but iOS and macOS.
 ///
 /// The stepper shows no number of its own; put the value in a label next to
 /// it, as iOS does:
@@ -42,7 +39,7 @@ import '../utils/modal_hide_mixin.dart';
 /// [semanticLabel] followed by the value ("Guests, 3"); swiping up or down
 /// changes the value by [step].
 class CNStepper extends StatefulWidget {
-  /// Creates a Cupertino-native stepper.
+  /// Creates a native stepper.
   const CNStepper({
     super.key,
     required this.value,
@@ -88,9 +85,8 @@ class CNStepper extends StatefulWidget {
 
   /// Tint of the stepper. Null keeps the system colours.
   ///
-  /// On iOS 26+ it colours the − and + symbols and gives the capsule a light
-  /// wash of the colour; the Flutter fallback colours the symbols.
-  /// `NSStepper` has no tint, so it is ignored on macOS.
+  /// On iOS it colours the − and + symbols and gives the capsule a light
+  /// wash of the colour. `NSStepper` has no tint, so it is ignored on macOS.
   final Color? color;
 
   /// When true (default), destroys the native stepper's PlatformView while a
@@ -98,8 +94,7 @@ class CNStepper extends StatefulWidget {
   /// iOS hybrid-composition z-order bleed (Issue #53) where the host-page
   /// PlatformView's pixels leak through a sheet that also contains a
   /// PlatformView (CN-widget). Requires `CNTabBarRouteObserver()` to be
-  /// registered in the app's `navigatorObservers`. No effect on non-iOS or
-  /// iOS < 26 (Flutter fallback path).
+  /// registered in the app's `navigatorObservers`. No effect on macOS.
   final bool autoHideOnModal;
 
   /// What VoiceOver reads for the stepper, before its value.
@@ -113,8 +108,8 @@ class CNStepper extends StatefulWidget {
   State<CNStepper> createState() => _CNStepperState();
 }
 
-/// Size of the iOS stepper, in logical pixels: the native one on iOS 26+
-/// (about 92 x 32) and the iOS 18 one the fallback copies.
+/// Size of the box the iOS stepper (about 92 x 32) sits in, in logical
+/// pixels.
 const Size _kIOSStepperSize = Size(94, 32);
 
 /// Size of the box an `NSStepper` is centred in on macOS.
@@ -164,28 +159,7 @@ class _CNStepperState extends State<CNStepper> with ModalHideMixin<CNStepper> {
 
   @override
   Widget build(BuildContext context) {
-    final isIOSOrMacOS =
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-    final shouldUseNative =
-        isIOSOrMacOS && PlatformVersion.shouldUseNativeControls;
-
-    // Flutter has no stepper, so every platform without the native one gets
-    // the same Cupertino-shaped fallback.
-    if (!shouldUseNative) {
-      return _CNFallbackStepper(
-        value: _clampedValue,
-        min: widget.min,
-        max: widget.max,
-        step: widget.step,
-        wraps: widget.wraps,
-        autorepeat: widget.autorepeat,
-        enabled: widget.enabled,
-        color: widget.color,
-        semanticLabel: widget.semanticLabel,
-        onChanged: widget.onChanged,
-      );
-    }
+    requireApplePlatform('CNStepper');
 
     const viewType = 'CupertinoNativeStepper';
     // Platform views expand to the biggest size in unconstrained axes, so a
@@ -311,7 +285,6 @@ class _CNStepperState extends State<CNStepper> with ModalHideMixin<CNStepper> {
     final channel = _channel;
     if (channel == null) return;
 
-    // Resolve theme-dependent values before awaiting.
     final int? tint = resolveColorToArgb(widget.color, context);
     final double value = _clampedValue;
 
@@ -374,242 +347,9 @@ class _CNStepperState extends State<CNStepper> with ModalHideMixin<CNStepper> {
       await _invoke(channel, 'setBrightness', {'isDark': isDark});
     }
 
-    // A dynamic colour resolves differently in the new brightness.
     if (_lastTint != tint) {
       _lastTint = tint;
       await _invoke(channel, 'setStyle', {'tint': tint});
     }
-  }
-}
-
-/// Formats a stepper value for reading aloud: no decimals for whole steps,
-/// otherwise as many as [step] has.
-String _formatStepperValue(double value, double step) {
-  var decimals = 0;
-  var scaled = step;
-  while (decimals < 6 && (scaled - scaled.roundToDouble()).abs() > 1e-9) {
-    scaled *= 10;
-    decimals++;
-  }
-  return value.toStringAsFixed(decimals);
-}
-
-/// The stepper drawn in Flutter, shaped like the iOS 18 `UIStepper`: a
-/// rounded grey box split into − and + halves.
-class _CNFallbackStepper extends StatefulWidget {
-  const _CNFallbackStepper({
-    required this.value,
-    required this.min,
-    required this.max,
-    required this.step,
-    required this.wraps,
-    required this.autorepeat,
-    required this.enabled,
-    required this.color,
-    required this.semanticLabel,
-    required this.onChanged,
-  });
-
-  final double value;
-  final double min;
-  final double max;
-  final double step;
-  final bool wraps;
-  final bool autorepeat;
-  final bool enabled;
-  final Color? color;
-  final String? semanticLabel;
-  final ValueChanged<double> onChanged;
-
-  @override
-  State<_CNFallbackStepper> createState() => _CNFallbackStepperState();
-}
-
-class _CNFallbackStepperState extends State<_CNFallbackStepper> {
-  /// -1 while − is held, 1 while + is held, 0 otherwise.
-  int _pressed = 0;
-  Timer? _repeat;
-  int _repeats = 0;
-
-  /// The value autorepeat continues from. The parent rebuilds with each new
-  /// value, but it may do so a frame late, so it is not read from [widget].
-  double _current = 0;
-
-  @override
-  void dispose() {
-    _repeat?.cancel();
-    super.dispose();
-  }
-
-  bool _canStep(int direction) {
-    if (!widget.enabled) return false;
-    if (widget.wraps) return true;
-    return direction < 0
-        ? widget.value > widget.min
-        : widget.value < widget.max;
-  }
-
-  /// The value one step from [from] in [direction], wrapped or clamped like
-  /// `UIStepper`.
-  double _next(double from, int direction) {
-    var next = from + direction * widget.step;
-    if (next > widget.max) return widget.wraps ? widget.min : widget.max;
-    if (next < widget.min) return widget.wraps ? widget.max : widget.min;
-    // Drop floating-point noise, so 0.1 + 0.2 stays 0.3, as on iOS.
-    next = (next * 1e9).roundToDouble() / 1e9;
-    return next;
-  }
-
-  void _stepOnce(int direction) {
-    final next = _next(_current, direction);
-    if (next == _current) return;
-    _current = next;
-    widget.onChanged(next);
-  }
-
-  void _onDown(int direction) {
-    if (!_canStep(direction)) return;
-    setState(() => _pressed = direction);
-    _current = widget.value;
-    _stepOnce(direction);
-    if (!widget.autorepeat) return;
-    // Like UIStepper: start repeating after half a second, then speed up.
-    _repeats = 0;
-    _repeat = Timer(const Duration(milliseconds: 500), () => _tick(direction));
-  }
-
-  void _tick(int direction) {
-    if (!mounted || _pressed != direction) return;
-    _stepOnce(direction);
-    _repeats++;
-    final interval = _repeats < 10
-        ? const Duration(milliseconds: 150)
-        : const Duration(milliseconds: 50);
-    _repeat = Timer(interval, () => _tick(direction));
-  }
-
-  void _onUp() {
-    _repeat?.cancel();
-    _repeat = null;
-    if (_pressed != 0) setState(() => _pressed = 0);
-  }
-
-  Widget _half(int direction) {
-    final enabled = _canStep(direction);
-    final glyphColor = enabled
-        ? (widget.color ?? CupertinoColors.label)
-        : CupertinoColors.tertiaryLabel;
-    // Like UIStepper, the value changes on touch down and keeps changing
-    // while the finger stays. No long-press recognizer here: it would win
-    // the arena after half a second and cancel the tap that drives the
-    // repeat. A surrounding scroll view that takes the drag cancels it too.
-    return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => _onDown(direction),
-        onTapUp: (_) => _onUp(),
-        onTapCancel: _onUp,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            // The held half darkens, as on iOS 18.
-            color: _pressed == direction
-                ? CupertinoDynamicColor.resolve(
-                    CupertinoColors.tertiarySystemFill,
-                    context,
-                  )
-                : null,
-            borderRadius: direction < 0
-                ? const BorderRadius.horizontal(left: Radius.circular(8))
-                : const BorderRadius.horizontal(right: Radius.circular(8)),
-          ),
-          child: Center(
-            child: _StepperGlyph(
-              plus: direction > 0,
-              color: CupertinoDynamicColor.resolve(glyphColor, context),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final background = CupertinoDynamicColor.resolve(
-      CupertinoColors.tertiarySystemFill,
-      context,
-    );
-    final divider = CupertinoDynamicColor.resolve(
-      CupertinoColors.separator,
-      context,
-    );
-    final text = _formatStepperValue(widget.value, widget.step);
-    final canDecrease = _canStep(-1);
-    final canIncrease = _canStep(1);
-
-    return Semantics(
-      container: true,
-      label: widget.semanticLabel,
-      value: text,
-      enabled: widget.enabled,
-      increasedValue: canIncrease
-          ? _formatStepperValue(_next(widget.value, 1), widget.step)
-          : null,
-      decreasedValue: canDecrease
-          ? _formatStepperValue(_next(widget.value, -1), widget.step)
-          : null,
-      onIncrease: canIncrease
-          ? () => widget.onChanged(_next(widget.value, 1))
-          : null,
-      onDecrease: canDecrease
-          ? () => widget.onChanged(_next(widget.value, -1))
-          : null,
-      child: ExcludeSemantics(
-        child: Container(
-          width: _kIOSStepperSize.width,
-          height: _kIOSStepperSize.height,
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Row(
-            children: [
-              _half(-1),
-              Container(width: 1, height: 18, color: divider),
-              _half(1),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A − or + drawn with boxes, so it needs no icon font.
-class _StepperGlyph extends StatelessWidget {
-  const _StepperGlyph({required this.plus, required this.color});
-
-  final bool plus;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final bar = DecoratedBox(
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(1),
-      ),
-    );
-    return SizedBox(
-      width: 14,
-      height: 14,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          SizedBox(width: 14, height: 2, child: bar),
-          if (plus) SizedBox(width: 2, height: 14, child: bar),
-        ],
-      ),
-    );
   }
 }

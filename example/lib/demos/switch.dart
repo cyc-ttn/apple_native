@@ -1,66 +1,48 @@
-import 'package:flutter/cupertino.dart';
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
+import 'package:flutter/widgets.dart';
 
-class SwitchDemoPage extends StatefulWidget {
-  const SwitchDemoPage({super.key});
+import '../demo_page.dart';
 
+/// Demo of [CNSwitch]: a default switch and a coloured one.
+class SwitchDemo extends StatefulWidget {
+  /// Creates the demo.
+  const SwitchDemo({super.key});
+
+  /// Creates the demo's state.
   @override
-  State<SwitchDemoPage> createState() => _SwitchDemoPageState();
+  State<SwitchDemo> createState() => _SwitchDemoState();
 }
 
-class _SwitchDemoPageState extends State<SwitchDemoPage> {
-  bool _basicSwitchValue = true;
-  bool _coloredSwitchValue = true;
+/// Holds the values of the two switches.
+class _SwitchDemoState extends State<SwitchDemo> {
+  /// The value of the default switch.
+  bool _plain = false;
 
+  /// The value of the coloured switch.
+  bool _coloured = true;
+
+  /// Builds the page.
   @override
   Widget build(BuildContext context) {
-    return CupertinoPageScaffold(
-      navigationBar: const CupertinoNavigationBar(middle: Text('Switch')),
-      child: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            Row(
-              children: [
-                Text('Basic ${_basicSwitchValue ? 'ON' : 'OFF'}'),
-                Spacer(),
-                CNSwitch(
-                  value: _basicSwitchValue,
-                  semanticLabel: 'Basic',
-                  onChanged: (v) => setState(() => _basicSwitchValue = v),
-                ),
-              ],
-            ),
-            const SizedBox(height: 48),
-            Row(
-              children: [
-                Text('Colored ${_coloredSwitchValue ? 'ON' : 'OFF'}'),
-                Spacer(),
-                CNSwitch(
-                  value: _coloredSwitchValue,
-                  semanticLabel: 'Colored',
-                  color: CupertinoColors.systemPink,
-                  onChanged: (v) => setState(() => _coloredSwitchValue = v),
-                ),
-              ],
-            ),
-            const SizedBox(height: 48),
-            Row(
-              children: [
-                Text('Disabled'),
-                Spacer(),
-                CNSwitch(
-                  value: false,
-                  enabled: false,
-                  semanticLabel: 'Disabled',
-                  onChanged: (_) {},
-                ),
-              ],
-            ),
-          ],
+    return DemoPage(
+      title: 'CNSwitch',
+      children: [
+        const DemoLabel('Default'),
+        CNSwitch(
+          value: _plain,
+          onChanged: (value) => setState(() => _plain = value),
         ),
-      ),
+        Text('value: $_plain'),
+        const DemoLabel('Coloured'),
+        CNSwitch(
+          value: _coloured,
+          color: demoAccent,
+          onChanged: (value) => setState(() => _coloured = value),
+        ),
+        Text('value: $_coloured'),
+        const DemoLabel('Disabled'),
+        CNSwitch(value: true, enabled: false, onChanged: (_) {}),
+      ],
     );
   }
 }

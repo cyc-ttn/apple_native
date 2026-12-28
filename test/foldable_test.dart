@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -170,8 +170,7 @@ void main() {
       );
     }
 
-    // Android, so every widget takes its Flutter fallback in the test host.
-    final android = TargetPlatformVariant.only(TargetPlatform.android);
+    final iOS = TargetPlatformVariant.only(TargetPlatform.iOS);
 
     testWidgets('bottom bar by default', (tester) async {
       await tester.pumpWidget(app());
@@ -180,7 +179,7 @@ void main() {
 
       expect(find.byType(CNTabBar), findsOneWidget);
       expect(find.byType(CNTabRail), findsNothing);
-    }, variant: android);
+    }, variant: iOS);
 
     testWidgets('rail when the system uses a vertical bar', (tester) async {
       CNFoldable.debugSetState(
@@ -194,7 +193,7 @@ void main() {
       expect(find.byType(CNTabBar), findsNothing);
       final rail = tester.widget<CNTabRail>(find.byType(CNTabRail));
       expect(rail.style, CNTabRailStyle.rail);
-    }, variant: android);
+    }, variant: iOS);
 
     testWidgets('sidebar on a wide screen only when opted in', (tester) async {
       tester.view.physicalSize = const Size(700, 950);
@@ -207,7 +206,7 @@ void main() {
       await tester.pumpWidget(app(sidebar: true, size: const Size(700, 950)));
       final rail = tester.widget<CNTabRail>(find.byType(CNTabRail));
       expect(rail.style, CNTabRailStyle.sidebar);
-    }, variant: android);
+    }, variant: iOS);
 
     testWidgets('the body keeps its state when the placement changes', (
       tester,
@@ -227,72 +226,25 @@ void main() {
 
       expect(find.byType(CNTabRail), findsOneWidget);
       expect(find.text('count 1'), findsOneWidget);
-    }, variant: android);
+    }, variant: iOS);
   });
 
-  group('CNTabRail', () {
-    const home = CNImageAsset('assets/icons/home.svg');
-    const homeFilled = CNImageAsset('assets/icons/home_filled.svg');
-    const inbox = CNImageAsset('assets/icons/inbox.png');
-
-    Future<List<CNImageAsset?>> assetsShown(
-      WidgetTester tester,
-      List<CNTabBarItem> items, {
-      int currentIndex = 0,
-    }) async {
-      await tester.pumpWidget(
-        CupertinoApp(
-          home: Center(
-            child: CNTabRail(
-              items: items,
-              currentIndex: currentIndex,
-              onTap: (_) {},
-            ),
+  testWidgets('CNTabRail throws UnsupportedError off iOS and macOS', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: Center(
+          child: CNTabRail(
+            items: const [CNTabBarItem(label: 'One', icon: CNSymbol('house'))],
+            currentIndex: 0,
+            onTap: (_) {},
           ),
         ),
-      );
-      return tester
-          .widgetList<CNIcon>(find.byType(CNIcon))
-          .map((icon) => icon.imageAsset)
-          .toList();
-    }
-
-    final android = TargetPlatformVariant.only(TargetPlatform.android);
-
-    testWidgets('draws image assets, the active one when selected', (
-      tester,
-    ) async {
-      final shown = await assetsShown(tester, const [
-        CNTabBarItem(
-          label: 'Home',
-          imageAsset: home,
-          activeImageAsset: homeFilled,
-        ),
-        CNTabBarItem(label: 'Inbox', imageAsset: inbox),
-      ]);
-      expect(shown, [homeFilled, inbox]);
-    }, variant: android);
-
-    testWidgets('a selected item without an active asset keeps its asset', (
-      tester,
-    ) async {
-      final shown = await assetsShown(tester, const [
-        CNTabBarItem(label: 'Home', imageAsset: home),
-        CNTabBarItem(label: 'Inbox', imageAsset: inbox),
-      ], currentIndex: 1);
-      expect(shown, [home, inbox]);
-    }, variant: android);
-
-    testWidgets('an image asset takes precedence over an SF Symbol', (
-      tester,
-    ) async {
-      final shown = await assetsShown(tester, const [
-        CNTabBarItem(label: 'Home', icon: CNSymbol('house'), imageAsset: home),
-        CNTabBarItem(label: 'Star', icon: CNSymbol('star')),
-      ]);
-      expect(shown, [home, null]);
-    }, variant: android);
-  });
+      ),
+    );
+    expect(tester.takeException(), isUnsupportedError);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }
 
 class _Counter extends StatefulWidget {

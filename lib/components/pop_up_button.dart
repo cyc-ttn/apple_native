@@ -1,7 +1,7 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../channel/params.dart';
 import '../style/button_style.dart';
@@ -9,11 +9,10 @@ import '../style/sf_symbol.dart';
 import '../utils/icon_renderer.dart';
 import '../utils/modal_hide_mixin.dart';
 import '../utils/optional_method_call.dart';
+import '../utils/platform_guard.dart';
 import '../utils/popup_menu_encoder.dart';
 import '../utils/theme_helper.dart';
-import '../utils/version_detector.dart';
 import 'button.dart' show CNButton;
-import 'icon.dart';
 import 'popup_menu_button.dart';
 
 /// An entry of a [CNPopUpButton] menu: a [CNPopUpButtonItem], a
@@ -67,7 +66,7 @@ class CNPopUpButtonDivider<T> extends CNPopUpButtonEntry<T> {
 /// entries, with an optional [title] above them.
 ///
 /// On iOS it is an inline `UIMenu`; on macOS a run of items between
-/// separators, under a section header (macOS 14+, a disabled item before).
+/// separators, under a section header.
 class CNPopUpButtonSection<T> extends CNPopUpButtonEntry<T> {
   /// Creates a section.
   const CNPopUpButtonSection({this.title, required this.items});
@@ -101,10 +100,12 @@ class CNPopUpButtonSection<T> extends CNPopUpButtonEntry<T> {
 /// )
 /// ```
 ///
-/// | | macOS | iOS 26+ | iOS < 26, other platforms |
-/// |---|---|---|---|
-/// | control | `NSPopUpButton` | `UIButton` with a `UIMenu`, `changesSelectionAsPrimaryAction` | `CupertinoButton` and a `CupertinoActionSheet` |
-/// | width | the widest item, as `NSPopUpButton` sizes itself | the selected title | the selected title |
+/// | | macOS | iOS |
+/// |---|---|---|
+/// | control | `NSPopUpButton` | `UIButton` with a `UIMenu`, `changesSelectionAsPrimaryAction` |
+/// | width | the widest item, as `NSPopUpButton` sizes itself | the selected title |
+///
+/// Throws [UnsupportedError] on any platform but iOS and macOS.
 ///
 /// The button takes its native width, unless the parent forces one (an
 /// `Expanded` or a tight `SizedBox`), and its [height] (see there).
@@ -149,22 +150,22 @@ class CNPopUpButton<T> extends StatefulWidget {
   /// plain tinted title with the pop-up indicator, as the system's menu
   /// pickers show.
   ///
-  /// | buttonStyle | macOS 26+ | macOS 12–25 | iOS 26+ |
-  /// |---|---|---|---|
-  /// | null, gray, bordered | bordered pop-up | bordered pop-up | plain (null), gray, bordered |
-  /// | plain | borderless pop-up | borderless pop-up | plain |
-  /// | glass, clearGlass | pop-up in a regular or clear `NSGlassEffectView` | bordered pop-up | glass, clear glass |
-  /// | prominentGlass, prominentClearGlass, filled, borderedProminent | pop-up in an `NSGlassEffectView` tinted with [tint] | bordered pop-up | the same configuration |
-  /// | tinted | pop-up in an `NSGlassEffectView` lightly tinted with [tint] | bordered pop-up | tinted |
+  /// | buttonStyle | macOS | iOS |
+  /// |---|---|---|
+  /// | null, gray, bordered | bordered pop-up | plain (null), gray, bordered |
+  /// | plain | borderless pop-up | plain |
+  /// | glass, clearGlass | pop-up in a regular or clear `NSGlassEffectView` | glass, clear glass |
+  /// | prominentGlass, prominentClearGlass, filled, borderedProminent | pop-up in an `NSGlassEffectView` tinted with [tint] | the same configuration |
+  /// | tinted | pop-up in an `NSGlassEffectView` lightly tinted with [tint] | tinted |
   ///
   /// `NSPopUpButton` draws its own bezel and ignores the glass bezel and
-  /// bezel colours of `NSButton`, so on macOS 26 the glass styles wrap the
+  /// bezel colours of `NSButton`, so on macOS the glass styles wrap the
   /// borderless pop-up in AppKit's `NSGlassEffectView`, as [CNButton] does
   /// for clear glass.
   final CNButtonStyle? buttonStyle;
 
   /// Colour of the title (plain, gray, bordered, glass and tinted styles)
-  /// or of the button (prominent styles). Null uses the theme's primary
+  /// or of the button (prominent styles). Null uses the system accent
   /// colour where the style is coloured; the default macOS pop-up stays
   /// uncoloured.
   final Color? tint;
@@ -174,9 +175,9 @@ class CNPopUpButton<T> extends StatefulWidget {
   /// on iOS.
   ///
   /// On macOS the `controlSize` follows it: mini below 18 points, small
-  /// below 22, regular below 28, large from 28 and extra large from 40
-  /// (macOS 26+; large before). A bordered pop-up keeps the bezel height of
-  /// its size, centred; a glass capsule fills the height. On iOS the
+  /// below 22, regular below 28, large from 28 and extra large from 40. A
+  /// bordered pop-up keeps the bezel height of its size, centred; a glass
+  /// capsule fills the height. On iOS the
   /// configuration's `buttonSize` follows it in the same way (mini below
   /// 24 points, small below 30, medium below 40, large from 40), so the
   /// title grows with the button.
@@ -230,13 +231,6 @@ class _CNPopUpButtonState<T> extends State<CNPopUpButton<T>>
   /// Image asset paths resolved for the screen's pixel ratio, by asset path.
   final Map<String, String> _resolvedAssets = {};
   final Set<String> _resolving = {};
-
-  bool get _useNative {
-    final apple =
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-    return apple && PlatformVersion.shouldUseNativeControls;
-  }
 
   bool get _isMac => defaultTargetPlatform == TargetPlatform.macOS;
 
@@ -377,23 +371,9 @@ class _CNPopUpButtonState<T> extends State<CNPopUpButton<T>>
 
   // MARK: Style
 
-  /// The tint sent to the native view. Null keeps the native colour: the
-  /// default macOS pop-up, and glass, whose title follows the material.
-  Color? get _effectiveTint {
-    if (widget.tint != null) return widget.tint;
-    final style = widget.buttonStyle;
-    if (style == null) {
-      return _isMac ? null : ThemeHelper.getPrimaryColor(context);
-    }
-    if (style == CNButtonStyle.glass || style == CNButtonStyle.clearGlass) {
-      return null;
-    }
-    return ThemeHelper.getPrimaryColor(context);
-  }
-
   Map<String, Object?> _style(BuildContext context) => <String, Object?>{
     'buttonStyle': widget.buttonStyle?.name,
-    'tint': resolveColorToArgb(_effectiveTint, context),
+    'tint': resolveColorToArgb(widget.tint, context),
     'height': widget.height,
   };
 
@@ -572,7 +552,7 @@ class _CNPopUpButtonState<T> extends State<CNPopUpButton<T>>
 
   @override
   Widget build(BuildContext context) {
-    if (!_useNative) return _buildFallback(context);
+    requireApplePlatform('CNPopUpButton');
 
     final height = _height;
     final width = _nativeSize?.width ?? _estimatedWidth(context);
@@ -621,127 +601,5 @@ class _CNPopUpButtonState<T> extends State<CNPopUpButton<T>>
     return wrapWithModalInteractionGuard(
       SizedBox(width: width, height: height, child: platformView),
     );
-  }
-
-  // MARK: Fallback
-
-  /// iOS below 26 and other platforms: a `CupertinoButton` with the
-  /// selected item's label that opens a `CupertinoActionSheet` of the
-  /// items, the selected one with a checkmark.
-  Widget _buildFallback(BuildContext context) {
-    final selected = _selectedItem;
-    final enabled = _enabled;
-    final color = widget.tint ?? ThemeHelper.getPrimaryColor(context);
-    final icon = selected?.icon;
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      label: widget.semanticLabel,
-      value: selected?.label,
-      // The button below is excluded; this node opens the sheet instead.
-      onTap: enabled ? () => _showFallbackSheet(context) : null,
-      excludeSemantics: true,
-      child: SizedBox(
-        height: widget.height ?? 34,
-        child: CupertinoButton(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          minimumSize: Size.zero,
-          onPressed: enabled ? () => _showFallbackSheet(context) : null,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                CNIcon(symbol: icon, size: 17, color: icon.color ?? color),
-                const SizedBox(width: 6),
-              ],
-              Flexible(
-                child: Text(
-                  selected?.label ?? '',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: enabled ? color : null),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Icon(
-                CupertinoIcons.chevron_up_chevron_down,
-                size: 14,
-                color: enabled ? color : null,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showFallbackSheet(BuildContext context) async {
-    final selectedPath = _selectedPath;
-    final picked = await showCupertinoModalPopup<List<int>>(
-      context: context,
-      builder: (ctx) {
-        Widget row(CNPopUpButtonItem<T> item, List<int> path) {
-          final isSelected = listEquals(path, selectedPath);
-          final label = Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (isSelected) ...[
-                const Icon(CupertinoIcons.checkmark, size: 18),
-                const SizedBox(width: 8),
-              ],
-              Flexible(child: Text(item.label)),
-            ],
-          );
-          final action = CupertinoActionSheetAction(
-            isDefaultAction: isSelected,
-            onPressed: item.enabled ? () => Navigator.of(ctx).pop(path) : () {},
-            child: item.enabled ? label : Opacity(opacity: 0.4, child: label),
-          );
-          return Semantics(
-            selected: isSelected,
-            enabled: item.enabled,
-            child: item.enabled ? action : IgnorePointer(child: action),
-          );
-        }
-
-        Widget header(String title) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Text(
-            title,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              color: CupertinoColors.secondaryLabel.resolveFrom(ctx),
-            ),
-          ),
-        );
-
-        return CupertinoActionSheet(
-          title: widget.semanticLabel == null
-              ? null
-              : Text(widget.semanticLabel!),
-          actions: [
-            for (var i = 0; i < widget.items.length; i++)
-              if (widget.items[i] case final CNPopUpButtonItem<T> item)
-                row(item, [i])
-              else if (widget.items[i]
-                  case final CNPopUpButtonSection<T> section) ...[
-                if (section.title case final title? when title.isNotEmpty)
-                  header(title),
-                for (var j = 0; j < section.items.length; j++)
-                  row(section.items[j], [i, j]),
-              ] else
-                const SizedBox(height: 8),
-          ],
-          cancelButton: CupertinoActionSheetAction(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-        );
-      },
-    );
-    final item = _itemAt(picked);
-    if (item == null || !mounted || !_enabled) return;
-    if (item.value != widget.value) widget.onChanged?.call(item.value);
   }
 }

@@ -46,7 +46,7 @@ KEEP=0
 echo "plugin : $PLUGIN_DIR ($(git -C "$PLUGIN_DIR" rev-parse --abbrev-ref HEAD) @ $(git -C "$PLUGIN_DIR" rev-parse --short HEAD))"
 echo "app    : $APP"
 echo "manifest dependencies in this checkout:"
-grep -n '\.package(url' "$PLUGIN_DIR/ios/cupertino_native_better/Package.swift" | sed 's/^/    /'
+grep -n '\.package(url' "$PLUGIN_DIR/ios/apple_native/Package.swift" | sed 's/^/    /'
 echo
 
 if [[ $KEEP -eq 0 || ! -d "$APP" ]]; then
@@ -56,7 +56,7 @@ if [[ $KEEP -eq 0 || ! -d "$APP" ]]; then
     --project-name issue80_repro "$APP" >/dev/null || exit 1
   cd "$APP" || exit 1
 
-  flutter pub add cupertino_native_better --path "$PLUGIN_DIR" >/dev/null || exit 1
+  flutter pub add apple_native --path "$PLUGIN_DIR" >/dev/null || exit 1
 
   # SwiftPM for this app only.
   perl -0pi -e 's/^flutter:\n/flutter:\n  config:\n    enable-swift-package-manager: true\n/m' pubspec.yaml

@@ -1,12 +1,12 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../channel/params.dart';
 import '../components/popup_menu_button.dart';
 import 'icon_renderer.dart';
+import 'platform_guard.dart';
 import 'popup_menu_encoder.dart';
-import 'popup_menu_fallback_sheet.dart';
 import 'theme_helper.dart';
 
 /// Channel owned by `CNContextMenuManager` on the iOS and macOS sides. Like
@@ -20,21 +20,17 @@ const MethodChannel _channel = MethodChannel('cn_context_menu');
 ///
 /// - macOS: an `NSMenu` with its top-left corner at the position, as a
 ///   context menu opens.
-/// - iOS 17.4+: the `UIMenu` a button's menu is, opened from the position.
-/// - Elsewhere, below iOS 17.4, or when the native side is missing: the
-///   `CupertinoActionSheet` fallback of `CNPopupMenuButton`.
+/// - iOS: the `UIMenu` a button's menu is, opened from the position.
 ///
-/// Used by `CNContextMenu` and by `CNPopupGesture`'s secondary click.
+/// Throws [UnsupportedError] on any platform but iOS and macOS. Used by
+/// `CNContextMenu` and by `CNPopupGesture`'s secondary click.
 Future<List<int>?> showNativeContextMenu(
   BuildContext context, {
   required List<CNPopupMenuEntry> items,
   required Offset globalPosition,
 }) async {
+  requireApplePlatform('showNativeContextMenu');
   if (items.isEmpty) return null;
-  final platform = defaultTargetPlatform;
-  if (platform != TargetPlatform.iOS && platform != TargetPlatform.macOS) {
-    return showPopupMenuFallbackSheet(context, items);
-  }
 
   final (iconBytes, assetPaths) = await _menuVisuals(items);
   if (!context.mounted) return null;
@@ -53,20 +49,14 @@ Future<List<int>?> showNativeContextMenu(
     if (path == null || path.isEmpty) return null;
     return path;
   } on PlatformException catch (e) {
-    if (e.code == 'unavailable' && context.mounted) {
-      // iOS before 17.4 cannot open a menu without a touch on its button.
-      return showPopupMenuFallbackSheet(context, items);
-    }
     debugPrint(
-      '⚠️ [cupertino_native_better] context menu failed: ${e.code} '
+      '⚠️ [apple_native] context menu failed: ${e.code} '
       '${e.message ?? ''}',
     );
     return null;
   } on MissingPluginException {
-    // No native side (a test without a mock handler, or an older plugin
-    // build): the menu is still shown, by the fallback.
-    if (!context.mounted) return null;
-    return showPopupMenuFallbackSheet(context, items);
+    // No native side (a test without a mock handler): no menu, no choice.
+    return null;
   }
 }
 

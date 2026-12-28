@@ -1,4 +1,4 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -65,64 +65,10 @@ const _items = <CNPopUpButtonEntry<String>>[
 ];
 
 void main() {
-  group('CNPopUpButton fallback', () {
-    // The test host takes the Flutter fallback on Android.
-    final android = TargetPlatformVariant.only(TargetPlatform.android);
-
-    testWidgets('shows the selected label and reads label and value', (
-      tester,
-    ) async {
-      final semantics = tester.ensureSemantics();
-      await tester.pumpWidget(const _Host());
-      expect(find.text('Medium'), findsOneWidget);
-      expect(
-        tester.getSemantics(find.byType(CNPopUpButton<String>)),
-        matchesSemantics(
-          label: 'Size',
-          value: 'Medium',
-          isButton: true,
-          hasEnabledState: true,
-          isEnabled: true,
-          hasTapAction: true,
-        ),
-      );
-      semantics.dispose();
-      // CNIcon's platform view guard.
-      await tester.pump(const Duration(seconds: 1));
-    }, variant: android);
-
-    testWidgets('the sheet lists the items and reports a choice', (
-      tester,
-    ) async {
-      final key = GlobalKey<_HostState>();
-      await tester.pumpWidget(_Host(key: key));
-      await tester.tap(find.text('Medium'));
-      await tester.pumpAndSettle();
-      expect(find.byType(CupertinoActionSheet), findsOneWidget);
-      // The section's header, its items, and the checkmark on the selection.
-      expect(find.text('More'), findsOneWidget);
-      expect(find.text('Huge'), findsOneWidget);
-      expect(find.byIcon(CupertinoIcons.checkmark), findsOneWidget);
-      // A disabled item does nothing.
-      await tester.tap(find.text('Huge'), warnIfMissed: false);
-      await tester.pumpAndSettle();
-      expect(key.currentState!.changes, isEmpty);
-      await tester.tap(find.text('Large'));
-      await tester.pumpAndSettle();
-      expect(key.currentState!.changes, ['l']);
-      expect(find.text('Large'), findsOneWidget);
-    }, variant: android);
-
-    testWidgets('a null onChanged disables the button', (tester) async {
-      final key = GlobalKey<_HostState>();
-      await tester.pumpWidget(_Host(key: key));
-      key.currentState!.update(() => key.currentState!.hasCallback = false);
-      await tester.pump();
-      await tester.tap(find.text('Medium'));
-      await tester.pumpAndSettle();
-      expect(find.byType(CupertinoActionSheet), findsNothing);
-    }, variant: android);
-  });
+  testWidgets('CNPopUpButton throws off iOS and macOS', (tester) async {
+    await tester.pumpWidget(const _Host());
+    expect(tester.takeException(), isUnsupportedError);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   group('CNPopUpButton native', () {
     late List<MethodCall> calls;
@@ -237,7 +183,7 @@ void main() {
         expect(sent(), isEmpty, reason: 'nothing changed since creation');
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
+      skip: !(PlatformVersion.isIOS || PlatformVersion.isMacOS),
     );
 
     testWidgets(
@@ -281,7 +227,7 @@ void main() {
         expect(args['selectedPath'], [3, 0]);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
+      skip: !(PlatformVersion.isIOS || PlatformVersion.isMacOS),
     );
 
     testWidgets(
@@ -303,7 +249,7 @@ void main() {
         expect(sent(), ['setSelectedPath {path: [3, 0]}']);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
+      skip: !(PlatformVersion.isIOS || PlatformVersion.isMacOS),
     );
 
     testWidgets(
@@ -317,7 +263,7 @@ void main() {
         expect(tester.getSize(find.byType(AppKitView)).width, 150);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
+      skip: !(PlatformVersion.isIOS || PlatformVersion.isMacOS),
     );
 
     testWidgets(
@@ -329,7 +275,7 @@ void main() {
         expect(sent(), ['setSelectedPath {path: [0]}']);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeControls,
+      skip: !(PlatformVersion.isIOS || PlatformVersion.isMacOS),
     );
 
     testWidgets(
@@ -341,8 +287,9 @@ void main() {
           reportedSize: {'width': 96.0, 'height': 34.0},
         );
         final view = tester.widget<UiKitView>(find.byType(UiKitView));
-        // The default iOS pop-up is plain, in the theme's primary colour.
-        expect(creationParams()['tint'], CupertinoColors.systemBlue.toARGB32());
+        // The default iOS pop-up is plain, in the system's accent colour:
+        // no tint is sent.
+        expect(creationParams()['tint'], isNull);
         expect(tester.getSize(find.byType(UiKitView)), const Size(96, 34));
         // A tap, and a press after the scroll view's delay; a scroll that
         // starts sooner wins against both.
@@ -355,7 +302,7 @@ void main() {
         expect(press.first.deadline, kCNPopUpButtonPressDelay);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
+      skip: !(PlatformVersion.isIOS || PlatformVersion.isMacOS),
     );
   });
 
@@ -423,7 +370,7 @@ void main() {
         expect(scrollOffset(tester), 0);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
+      skip: !(PlatformVersion.isIOS || PlatformVersion.isMacOS),
     );
 
     testWidgets(
@@ -436,7 +383,7 @@ void main() {
         await gesture.up();
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
+      skip: !(PlatformVersion.isIOS || PlatformVersion.isMacOS),
     );
 
     testWidgets(
@@ -449,7 +396,7 @@ void main() {
         expect(scrollOffset(tester), greaterThan(100));
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
+      skip: !(PlatformVersion.isIOS || PlatformVersion.isMacOS),
     );
   });
 }

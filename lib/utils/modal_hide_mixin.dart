@@ -22,9 +22,8 @@ import '../components/tab_bar.dart' show CNTabBarRouteObserver;
 ///
 /// **Where the sheet is.** `CNTabBarRouteObserver` measures what the top
 /// modal route paints (its sheet, popup or dialog, not its barrier) after
-/// every frame, whichever API opened it (#149). Sheets opened with
-/// `CNBottomSheet`, or wrapped in `CNSheetGeometryProbe`, publish their
-/// rect themselves ([CNTabBarRouteObserver.topModalRect]), which takes
+/// every frame, whichever API opened it (#149). Sheets wrapped in
+/// `CNSheetGeometryProbe` publish their rect themselves ([CNTabBarRouteObserver.topModalRect]), which takes
 /// precedence. When neither is known, the mixin falls back to "destroy
 /// everything", the safe behavior that still kills the bleed.
 ///

@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../channel/params.dart';
 import '../style/sf_symbol.dart';
@@ -10,11 +10,9 @@ import '../style/tab_bar_search_item.dart' show CNTabBarSearchController;
 import '../utils/icon_renderer.dart';
 import '../utils/modal_hide_mixin.dart';
 import '../utils/optional_method_call.dart';
+import '../utils/platform_guard.dart';
 import '../utils/popup_menu_encoder.dart';
-import '../utils/popup_menu_fallback_sheet.dart';
 import '../utils/theme_helper.dart';
-import '../utils/version_detector.dart';
-import 'icon.dart';
 import 'popup_menu_button.dart';
 
 /// How the window toolbar of a [CNToolbar] is laid out on macOS.
@@ -472,21 +470,21 @@ class CNToolbarInspectorTrackingSeparator extends CNToolbarItem {
 /// The Apple toolbar: at the top of the window on macOS, at the bottom of
 /// the screen on iPhone and iPad.
 ///
-/// - **macOS** (every supported version): while the widget is mounted, the
-///   window gets an `NSToolbar` with these items, in the [style] chosen,
-///   and the window title shows [title] and [subtitle]. The widget itself
-///   takes no space: put it anywhere in the page. The window keeps its
-///   frame, so the Flutter content is resized to the area under the
-///   toolbar. When the widget is removed, or its route is covered by
+/// - **macOS**: while the widget is mounted, the window gets an `NSToolbar`
+///   with these items, in the [style] chosen, and the window title shows
+///   [title] and [subtitle]. The widget itself takes no space: put it
+///   anywhere in the page. The window keeps its frame, so the Flutter
+///   content is resized to the area under the toolbar. When the widget is removed, or its route is covered by
 ///   another page, the window gets back the toolbar, title and appearance it
 ///   had. Of several mounted toolbars the most recently shown one owns the
 ///   window.
-/// - **iOS 26+**: a `UIToolbar` drawn where the widget is laid out, 44
+/// - **iOS**: a `UIToolbar` drawn where the widget is laid out, 44
 ///   points high (typically the bottom of a page, inside its safe area),
 ///   with Liquid Glass and items grouped on shared glass backgrounds.
 ///   [CNToolbarSearch] and the sidebar and inspector items have no iOS
 ///   toolbar counterpart and are left out.
-/// - **iOS below 26 and other platforms**: a toolbar drawn in Flutter.
+///
+/// Throws [UnsupportedError] on any platform but iOS and macOS.
 ///
 /// Changes to the items update the native items in place; give items an
 /// [CNToolbarItem.id] to keep them when others are added or removed.
@@ -530,7 +528,7 @@ class CNToolbar extends StatefulWidget {
   /// window's own title.
   final String? title;
 
-  /// A second line under the title (macOS 11+), such as a count.
+  /// A second line under the title (macOS), such as a count.
   final String? subtitle;
 
   /// Whether the window title is shown in the toolbar (macOS).
@@ -539,7 +537,7 @@ class CNToolbar extends StatefulWidget {
   /// The layout of the window toolbar (macOS).
   final CNToolbarStyle style;
 
-  /// Colour of the items' icons and titles (iOS).
+  /// Colour of the items' icons and titles (iOS). Null keeps the system's.
   final Color? tint;
 
   /// When true (default), the iOS toolbar is replaced with an empty box of
@@ -611,7 +609,7 @@ class _MacToolbarWindow {
 
   void _invoke(String method, [Object? args]) {
     channel.invokeMethod<void>(method, args).catchError((Object e) {
-      debugPrint('⚠️ [cupertino_native_better] toolbar $method failed: $e');
+      debugPrint('⚠️ [apple_native] toolbar $method failed: $e');
     });
   }
 
@@ -681,10 +679,6 @@ class _CNToolbarState extends State<CNToolbar> with ModalHideMixin<CNToolbar> {
       <CNTabBarSearchController, bool>{};
 
   bool get _isMac => defaultTargetPlatform == TargetPlatform.macOS;
-
-  bool get _useNativeIOS =>
-      defaultTargetPlatform == TargetPlatform.iOS &&
-      PlatformVersion.shouldUseNativeControls;
 
   @override
   void initState() {
@@ -1047,9 +1041,6 @@ class _CNToolbarState extends State<CNToolbar> with ModalHideMixin<CNToolbar> {
   /// Builds the configuration and sends it where it changed: to the window
   /// on macOS, to the platform view on iOS.
   Future<void> _sync() async {
-    if (!_isMac && !_useNativeIOS) {
-      return;
-    }
     final generation = ++_generation;
     await _prepareResources();
     if (!mounted || generation != _generation) return;
@@ -1147,22 +1138,9 @@ class _CNToolbarState extends State<CNToolbar> with ModalHideMixin<CNToolbar> {
 
   @override
   Widget build(BuildContext context) {
+    requireApplePlatform('CNToolbar');
     // The window toolbar takes no room in the page.
     if (_isMac) return const SizedBox.shrink();
-    if (!_useNativeIOS) {
-      return _CNToolbarFallback(
-        items: widget.items,
-        ids: _resolvedIds(widget.items),
-        tint: widget.tint,
-        onEvent: (method, args) {
-          _itemsById = {
-            for (final (i, id) in _resolvedIds(widget.items).indexed)
-              id: widget.items[i],
-          };
-          _onNativeEvent(method, args);
-        },
-      );
-    }
     final hidden = maybeHiddenPlaceholder(height: _kToolbarHeight);
     final payload = _creationPayload;
     if (hidden != null || payload == null) {
@@ -1210,269 +1188,3 @@ bool _deepEquals(Object? a, Object? b) {
 @visibleForTesting
 List<String> debugResolveToolbarItemIds(List<CNToolbarItem> items) =>
     _CNToolbarState._resolvedIds(items);
-
-/// The toolbar drawn in Flutter for iOS below 26 and for platforms without
-/// a native one, laid out like `UIToolbar`.
-class _CNToolbarFallback extends StatelessWidget {
-  const _CNToolbarFallback({
-    required this.items,
-    required this.ids,
-    required this.tint,
-    required this.onEvent,
-  });
-
-  final List<CNToolbarItem> items;
-  final List<String> ids;
-  final Color? tint;
-  final void Function(String method, Map<Object?, Object?> args) onEvent;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = CupertinoTheme.of(context);
-    final color = tint ?? theme.primaryColor;
-    final children = <Widget>[];
-    for (var i = 0; i < items.length; i++) {
-      final widget = _item(context, items[i], ids[i], color);
-      if (widget != null) children.add(widget);
-    }
-    return Container(
-      height: _kToolbarHeight,
-      decoration: BoxDecoration(
-        color: theme.barBackgroundColor,
-        border: const Border(
-          top: BorderSide(color: Color(0x4D000000), width: 0),
-        ),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Row(children: children),
-    );
-  }
-
-  Widget _icon(
-    CNSymbol? icon,
-    IconData? customIcon,
-    CNImageAsset? imageAsset,
-    Color color,
-  ) {
-    return CNIcon(
-      symbol: icon,
-      customIcon: customIcon,
-      imageAsset: imageAsset,
-      size: 22,
-      color: icon?.color ?? color,
-    );
-  }
-
-  Widget _button({
-    required String label,
-    required bool enabled,
-    required VoidCallback onPressed,
-    required Widget child,
-    bool prominent = false,
-    bool selected = false,
-    Color? color,
-  }) {
-    final button = prominent
-        ? CupertinoButton.filled(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            minimumSize: const Size(34, 34),
-            borderRadius: BorderRadius.circular(17),
-            onPressed: enabled ? onPressed : null,
-            child: child,
-          )
-        : CupertinoButton(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            minimumSize: const Size(34, 34),
-            color: selected ? color?.withValues(alpha: 0.18) : null,
-            onPressed: enabled ? onPressed : null,
-            child: child,
-          );
-    return Semantics(
-      label: label,
-      button: true,
-      selected: selected,
-      excludeSemantics: true,
-      child: button,
-    );
-  }
-
-  Widget? _item(
-    BuildContext context,
-    CNToolbarItem item,
-    String id,
-    Color color,
-  ) {
-    switch (item) {
-      case CNToolbarButton():
-        final hasIcon =
-            item.icon != null ||
-            item.customIcon != null ||
-            item.imageAsset != null;
-        final c = item.tint ?? color;
-        Widget child = hasIcon
-            ? _icon(
-                item.icon,
-                item.customIcon,
-                item.imageAsset,
-                item.style == CNToolbarItemStyle.prominent
-                    ? CupertinoColors.white
-                    : c,
-              )
-            : Text(item.label);
-        final badge = item.badge;
-        if (badge != null) {
-          child = Stack(
-            clipBehavior: Clip.none,
-            children: [
-              child,
-              Positioned(top: -4, right: -8, child: _Badge(badge: badge)),
-            ],
-          );
-        }
-        return _button(
-          label: item.label,
-          enabled: item.enabled,
-          prominent: item.style == CNToolbarItemStyle.prominent,
-          onPressed: () => onEvent('onButtonPressed', {'id': id}),
-          child: item.style == CNToolbarItemStyle.prominent && item.tint != null
-              ? CupertinoTheme(
-                  data: CupertinoTheme.of(
-                    context,
-                  ).copyWith(primaryColor: item.tint),
-                  child: child,
-                )
-              : child,
-        );
-      case CNToolbarMenu():
-        final hasIcon =
-            item.icon != null ||
-            item.customIcon != null ||
-            item.imageAsset != null;
-        return _button(
-          label: item.label,
-          enabled: item.enabled,
-          onPressed: () async {
-            final path = await showPopupMenuFallbackSheet(
-              context,
-              item.items,
-              title: item.label,
-            );
-            if (path != null) {
-              onEvent('onMenuSelected', {'id': id, 'path': path});
-            }
-          },
-          child: hasIcon
-              ? _icon(item.icon, item.customIcon, item.imageAsset, color)
-              : Text(item.label),
-        );
-      case CNToolbarSegmentedGroup():
-        if (item.segments.isEmpty) return null;
-        Widget segmentChild(CNToolbarSegment s, Color c) => s._hasImage
-            ? _icon(s.icon, s.customIcon, s.imageAsset, c)
-            : Text(s.label);
-        if (item.selectionMode == CNToolbarSelectionMode.selectOne) {
-          final selected = item.selectedIndices.isEmpty
-              ? null
-              : item.selectedIndices.first;
-          return Semantics(
-            label: item.label,
-            container: true,
-            child: CupertinoSlidingSegmentedControl<int>(
-              groupValue: selected,
-              children: {
-                for (final (i, s) in item.segments.indexed)
-                  i: Semantics(
-                    label: s.label,
-                    excludeSemantics: s._hasImage,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: segmentChild(s, CupertinoColors.label),
-                    ),
-                  ),
-              },
-              disabledChildren: {
-                for (final (i, s) in item.segments.indexed)
-                  if (!s.enabled || !item.enabled) i,
-              },
-              onValueChanged: (i) {
-                if (i == null) return;
-                onEvent('onSegmentSelected', {
-                  'id': id,
-                  'index': i,
-                  'selected': [i],
-                });
-              },
-            ),
-          );
-        }
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (i, s) in item.segments.indexed)
-              _button(
-                label: s.label,
-                enabled: s.enabled && item.enabled,
-                selected:
-                    item.selectionMode == CNToolbarSelectionMode.selectAny &&
-                    item.selectedIndices.contains(i),
-                color: color,
-                onPressed: () {
-                  final selected = {...item.selectedIndices};
-                  if (!selected.remove(i)) selected.add(i);
-                  onEvent('onSegmentSelected', {
-                    'id': id,
-                    'index': i,
-                    'selected': (selected.toList()..sort()),
-                  });
-                },
-                child: segmentChild(s, color),
-              ),
-          ],
-        );
-      case CNToolbarSpace():
-        return item.flexible ? const Spacer() : const SizedBox(width: 16);
-      case CNToolbarSearch():
-      case CNToolbarSidebarToggle():
-      case CNToolbarSidebarTrackingSeparator():
-      case CNToolbarInspectorToggle():
-      case CNToolbarInspectorTrackingSeparator():
-        // As on iOS: no counterpart in a bottom toolbar.
-        return null;
-    }
-  }
-}
-
-class _Badge extends StatelessWidget {
-  const _Badge({required this.badge});
-
-  final CNToolbarBadge badge;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = badge.count?.toString() ?? badge.text;
-    return Container(
-      constraints: BoxConstraints(
-        minWidth: text == null ? 8 : 16,
-        minHeight: text == null ? 8 : 16,
-      ),
-      padding: text == null
-          ? EdgeInsets.zero
-          : const EdgeInsets.symmetric(horizontal: 4),
-      decoration: BoxDecoration(
-        color: CupertinoColors.systemRed.resolveFrom(context),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      alignment: Alignment.center,
-      child: text == null
-          ? null
-          : Text(
-              text,
-              style: const TextStyle(
-                color: CupertinoColors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-    );
-  }
-}

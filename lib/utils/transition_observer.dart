@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import '../cupertino_native_platform_interface.dart';
 import 'route_changes.dart';
 
-/// A navigation observer that automatically notifies native Cupertino components
+/// A navigation observer that automatically notifies the native components
 /// when route transitions begin and end.
 ///
 /// This prevents visual artifacts with Liquid Glass effects during Flutter
@@ -13,7 +13,7 @@ import 'route_changes.dart';
 /// Add this observer to your app's navigatorObservers:
 ///
 /// ```dart
-/// MaterialApp(
+/// WidgetsApp(
 ///   navigatorObservers: [
 ///     CNTransitionObserver(),
 ///   ],

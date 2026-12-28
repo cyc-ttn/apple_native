@@ -1,7 +1,7 @@
-/// Button style definitions for Cupertino native controls.
+/// Button style definitions for native controls.
 ///
 /// This library provides [CNButtonStyle] enum with all available button
-/// visual styles including Liquid Glass effects for iOS 26+.
+/// visual styles including Liquid Glass effects.
 ///
 /// {@category Styles}
 library;
@@ -26,23 +26,25 @@ enum CNButtonStyle {
   /// Filled background style.
   filled,
 
-  /// Glass effect (iOS 16+/macOS 13+ look-alike).
-  glass, // iOS 26+
+  /// Liquid Glass effect.
+  glass,
+
   /// More prominent glass effect.
-  prominentGlass, // iOS 26+
+  prominentGlass,
+
   /// Clear Liquid Glass: more transparent than [glass], for buttons over
   /// photos, video and other rich backgrounds (`UIButton.Configuration
-  /// .clearGlass()`, iOS 26+).
+  /// .clearGlass()`).
   ///
   /// With a `glassEffectUnionId` or `glassEffectId`, the SwiftUI path uses
-  /// `Glass.clear`. On macOS 26+ without those IDs, AppKit has no clear
-  /// glass bezel, so the button is a borderless button inside a clear
-  /// `NSGlassEffectView`. Below iOS/macOS 26 it falls back like [glass].
+  /// `Glass.clear`. On macOS without those IDs, AppKit has no clear glass
+  /// bezel, so the button is a borderless button inside a clear
+  /// `NSGlassEffectView`.
   clearGlass,
 
   /// Clear Liquid Glass tinted with the button's tint, the clear
   /// counterpart of [prominentGlass] (`UIButton.Configuration
-  /// .prominentClearGlass()`, iOS 26+).
+  /// .prominentClearGlass()`).
   ///
   /// With a `glassEffectUnionId` or `glassEffectId`, the SwiftUI path uses
   /// `Glass.clear` tinted with the button's tint, since SwiftUI's prominent
@@ -50,8 +52,7 @@ enum CNButtonStyle {
   /// On both paths the label and icon are white, as on [prominentGlass]; an
   /// icon colour, or `CNButtonConfig.labelColor` without a glass ID,
   /// overrides it.
-  /// On macOS 26+ without those IDs it is a borderless button inside a clear
-  /// `NSGlassEffectView` tinted with the tint. Below iOS/macOS 26 it falls
-  /// back like [prominentGlass].
+  /// On macOS without those IDs it is a borderless button inside a clear
+  /// `NSGlassEffectView` tinted with the tint.
   prominentClearGlass,
 }

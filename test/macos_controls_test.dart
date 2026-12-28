@@ -4,7 +4,7 @@
 
 import 'dart:io' show Platform;
 
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -21,7 +21,7 @@ const _viewTypes = <String>[
   'CupertinoNativeTabBar',
 ];
 
-/// [PlatformVersion.shouldUseNativeControls] reads the real [Platform]: the
+/// The controls read the real [Platform] in places: the
 /// native path only exists in a test running on a Mac.
 final bool _notOnMac = !Platform.isMacOS;
 
@@ -103,8 +103,6 @@ void main() {
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     PlatformVersion.debugOverrideVersions(macOSVersion: 15);
-    expect(PlatformVersion.shouldUseNativeGlass, isFalse);
-    expect(PlatformVersion.shouldUseNativeControls, isTrue);
     mockNative(tester);
 
     await tester.pumpWidget(
@@ -192,28 +190,6 @@ void main() {
   }, skip: _notOnMac);
 
   testWidgets(
-    'CNSegmentedControl fallback names the group',
-    (tester) async {
-      final semantics = tester.ensureSemantics();
-      await tester.pumpWidget(
-        CupertinoApp(
-          home: Center(
-            child: CNSegmentedControl(
-              labels: const ['Light', 'Dark'],
-              selectedIndex: 0,
-              semanticLabel: 'Appearance',
-              onValueChanged: (_) {},
-            ),
-          ),
-        ),
-      );
-      expect(find.bySemanticsLabel('Appearance'), findsOneWidget);
-      semantics.dispose();
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
-  );
-
-  testWidgets(
     'the slider, switch, stepper, date picker and colour well send their '
     'semanticLabel to the macOS view',
     (tester) async {
@@ -226,6 +202,7 @@ void main() {
               children: [
                 CNSlider(
                   value: 0.5,
+                  color: const Color(0xFF5856D6),
                   semanticLabel: 'Volume',
                   onChanged: (_) {},
                 ),
@@ -281,7 +258,7 @@ void main() {
       // The slider's track colour is sent as trackTint, which the macOS
       // view reads at creation (it used to read only `tint`).
       final style = paramsOf('CupertinoNativeSlider')['style'] as Map;
-      expect(style['trackTint'], isA<int>());
+      expect(style['trackTint'], 0xFF5856D6);
       await finish(tester);
     },
     skip: _notOnMac,

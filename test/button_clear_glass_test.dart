@@ -1,7 +1,6 @@
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show Material;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -95,7 +94,6 @@ void main() {
         });
         debugDefaultTargetPlatformOverride = null;
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
     );
 
     testWidgets(
@@ -114,11 +112,10 @@ void main() {
         expect(tinted['style'], {'tint': 0xFFFFFFFF});
         debugDefaultTargetPlatformOverride = null;
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
     );
 
     testWidgets(
-      'prominent clear glass falls back to the theme accent',
+      'prominent clear glass without a tint sends none (system accent)',
       (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
         final params = await createdFor(
@@ -126,56 +123,26 @@ void main() {
           CNButtonStyle.prominentClearGlass,
         );
         expect(params['buttonStyle'], 'prominentClearGlass');
-        expect(params['style'], {'tint': 0xFF0000FF});
+        expect(params['style'], <Object?, Object?>{});
         debugDefaultTargetPlatformOverride = null;
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
     );
   });
 
-  group('CNButton clear glass fallback', () {
-    Future<Color?> fallbackColor(
-      WidgetTester tester,
-      CNButtonStyle style,
-    ) async {
-      await tester.pumpWidget(
-        CupertinoApp(
-          home: Material(
-            child: Center(
-              child: CNButton(
-                label: 'Go',
-                onPressed: () {},
-                config: CNButtonConfig(style: style),
-              ),
-            ),
+  testWidgets('throws UnsupportedError off iOS and macOS', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: Center(
+          child: CNButton(
+            label: 'Go',
+            onPressed: () {},
+            config: const CNButtonConfig(style: CNButtonStyle.clearGlass),
           ),
         ),
-      );
-      final box = tester.widget<Container>(
-        find.descendant(
-          of: find.byType(CNButton),
-          matching: find.byType(Container),
-        ),
-      );
-      return (box.decoration as BoxDecoration).color;
-    }
-
-    testWidgets('matches the glass styles it stands in for', (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      final glass = await fallbackColor(tester, CNButtonStyle.glass);
-      final clear = await fallbackColor(tester, CNButtonStyle.clearGlass);
-      final prominent = await fallbackColor(
-        tester,
-        CNButtonStyle.prominentGlass,
-      );
-      final prominentClear = await fallbackColor(
-        tester,
-        CNButtonStyle.prominentClearGlass,
-      );
-      expect(clear, glass);
-      expect(prominentClear, prominent);
-      expect(prominent, isNot(glass));
-      debugDefaultTargetPlatformOverride = null;
-    });
+      ),
+    );
+    expect(tester.takeException(), isUnsupportedError);
+    debugDefaultTargetPlatformOverride = null;
   });
 }

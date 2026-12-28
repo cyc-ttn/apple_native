@@ -1,28 +1,26 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../channel/params.dart';
 import '../style/sf_symbol.dart';
 import '../style/tab_bar_search_item.dart';
 import '../utils/icon_renderer.dart';
+import '../utils/platform_guard.dart';
 import '../utils/platform_view_guard.dart';
 import '../utils/popup_menu_encoder.dart';
-import '../utils/popup_menu_fallback_sheet.dart';
 import '../utils/route_changes.dart';
 import '../utils/version_detector.dart';
 import '../utils/theme_helper.dart';
 import '../utils/optional_method_call.dart';
 import '../utils/layout_direction.dart';
 import '../utils/modal_geometry.dart';
-import 'icon.dart';
 import 'popup_menu_button.dart';
-import 'tab_badge.dart';
 
 /// Immutable data describing a single tab bar item.
 class CNTabBarItem {
@@ -60,12 +58,12 @@ class CNTabBarItem {
   /// split bar (`split: true, rightCount: 1`) shows a single action as the
   /// right-hand capsule, as iOS 26 apps do.
   ///
-  /// On the iOS 26+ bar a clear button over the item takes the tap before
-  /// the bar can select the item, so no selection highlight shows. When the
+  /// On the iOS bar a clear button over the item takes the tap before the
+  /// bar can select the item, so no selection highlight shows. When the
   /// item is reached another way (VoiceOver, or a finger sliding along the
   /// bar onto it), the bar puts its selection back and calls [onPressed].
-  /// VoiceOver reads the item as a button. The macOS bar and the Flutter
-  /// fallback run the action the same way.
+  /// VoiceOver reads the item as a button. The macOS bar runs the action
+  /// the same way.
   final VoidCallback? onPressed;
 
   /// Optional SF Symbol for the item (unselected state).
@@ -90,14 +88,13 @@ class CNTabBarItem {
   static const String dotBadge = '\u200B';
 
   /// Optional custom icon for unselected state.
-  /// Use icons from CupertinoIcons, Icons, or any custom IconData.
+  /// Any [IconData], from an icon font the app ships.
   /// The icon will be rendered to an image at 25pt (iOS standard tab bar icon size)
   /// and sent to the native platform. If provided, this takes precedence over [icon].
   ///
-  /// Examples:
+  /// Example:
   /// ```dart
-  /// customIcon: CupertinoIcons.house
-  /// customIcon: Icons.home
+  /// customIcon: IconData(0xe900, fontFamily: 'AppIcons')
   /// ```
   final IconData? customIcon;
 
@@ -122,20 +119,17 @@ class CNTabBarItem {
   /// chosen entry is reported to [CNTabBar.onMenuSelected]. Custom icons
   /// ([CNPopupMenuItem.customIcon]) are not shown in these menus.
   ///
-  /// On the iOS 26+ native bar it is a native menu. On the Flutter fallback
-  /// (iOS < 26, Android, web) it opens as a `CupertinoActionSheet`, with a
-  /// further sheet for each submenu, as [CNPopupMenuButton] does. On the
-  /// iOS 26+ bar with a [CNTabBar.searchItem], and on the native macOS bar,
-  /// the item is a plain tab.
+  /// On the iOS bar it is a native menu. On the iOS bar with a
+  /// [CNTabBar.searchItem], and on the macOS bar, the item is a plain tab.
   final List<CNPopupMenuEntry>? menuItems;
 }
 
-/// A Cupertino-native tab bar: a `UITabBar` on iOS 26+, and on every macOS
-/// an `NSSegmentedControl` used as tabs (with the `.tabs` role of macOS 27),
+/// A native tab bar: a `UITabBar` on iOS, and on macOS an
+/// `NSSegmentedControl` used as tabs (with the `.tabs` role of macOS 27),
 /// each tab showing its symbol and label, centred at its natural width.
-/// Below iOS 26 and on other platforms it is a [CupertinoTabBar].
+/// Throws [UnsupportedError] on any platform but iOS and macOS.
 ///
-/// On iOS 26+, supports a dedicated search tab: the system search tab at
+/// On iOS, supports a dedicated search tab: the system search tab at
 /// the end of the bar, which reports when search becomes active, so the app
 /// can show its search UI (see [searchItem]).
 ///
@@ -155,7 +149,7 @@ class CNTabBarItem {
 /// )
 /// ```
 class CNTabBar extends StatefulWidget {
-  /// Creates a Cupertino-native tab bar.
+  /// Creates a native tab bar.
   ///
   /// According to Apple's Human Interface Guidelines, tab bars should contain
   /// 3-5 tabs for optimal usability. More than 5 tabs can make the interface
@@ -206,7 +200,7 @@ class CNTabBar extends StatefulWidget {
 
   /// Accent/tint color.
   ///
-  /// Colors the selected item (icon + label).
+  /// Colors the selected item (icon + label). Null keeps the system's.
   final Color? tint;
 
   /// Background color for the bar.
@@ -223,9 +217,8 @@ class CNTabBar extends StatefulWidget {
   /// This follows Apple's HIG guidelines for organizing related tab functions
   /// into logical groups with clear visual separation.
   ///
-  /// Note: With a [searchItem], the iOS 26+ bar is one bar whose last tab is
-  /// the search tab, and [split] is ignored; the Flutter fallback below
-  /// iOS 26 puts the search button on the right.
+  /// Note: With a [searchItem], the iOS bar is one bar whose last tab is
+  /// the search tab, and [split] is ignored.
   ///
   /// macOS has no split tab bar; there the tabs stay in one control.
   final bool split;
@@ -235,7 +228,7 @@ class CNTabBar extends StatefulWidget {
   /// Must be less than the total number of items. Follows Apple's HIG
   /// recommendation for maintaining balanced visual hierarchy.
   ///
-  /// On iOS 26+, the right group gets at least 100 pt, so a single item stays
+  /// On iOS, the right group gets at least 100 pt, so a single item stays
   /// a circle with its label instead of a narrow pill.
   ///
   /// Note: ignored with a [searchItem] (see [split]).
@@ -247,12 +240,12 @@ class CNTabBar extends StatefulWidget {
   /// Gap between left/right halves when split.
   ///
   /// Defaults to 12pt following Apple's HIG recommendations for visual separation.
-  /// On iOS 26+, it is the gap between the two glass capsules.
+  /// On iOS, it is the gap between the two glass capsules.
   final double splitSpacing; // gap between left/right halves when split
 
   /// Optional search tab configuration.
   ///
-  /// When provided, adds a dedicated search tab. On iOS 26+ it is the system
+  /// When provided, adds a dedicated search tab. On iOS it is the system
   /// search tab, the last tab of the bar; tapping it, or
   /// [searchController]'s `activateSearch()`, selects it and calls
   /// `onSearchActiveChanged(true)`. The bar shows no search field itself, so
@@ -260,11 +253,9 @@ class CNTabBar extends StatefulWidget {
   /// search field in the tab bar, use `CNTabBarNative`. Its items show their
   /// images, badges and names as on a bar without search.
   ///
-  /// On iOS < 26, the Flutter bar expands the search button into a search
-  /// field and collapses the other tabs.
   /// On macOS the search tab is a trailing tab with the search symbol and
   /// label; selecting it reports [CNTabBarSearchItem.onSearchActiveChanged]
-  /// (true) instead of [onTap], as the iOS 26 search tab does, and the app
+  /// (true) instead of [onTap], as the iOS search tab does, and the app
   /// shows its own search field.
   final CNTabBarSearchItem? searchItem;
 
@@ -297,11 +288,9 @@ class CNTabBar extends StatefulWidget {
 
   /// Optional font size for tab bar item labels.
   ///
-  /// On the iOS 26 native bar it applies to [labelFontFamily] when set,
-  /// otherwise to the system font. The Flutter fallback applies it only
-  /// together with [labelFontFamily], and the native bar ignores both when
-  /// [searchItem] is set. When null, the system default size is used
-  /// (approximately 10pt on iOS).
+  /// On the iOS bar it applies to [labelFontFamily] when set, otherwise to
+  /// the system font; the bar ignores both when [searchItem] is set. When
+  /// null, the system default size is used (approximately 10pt on iOS).
   final double? labelFontSize;
 
   /// The weight of the labels of the tabs that are not selected. Null keeps
@@ -315,21 +304,18 @@ class CNTabBar extends StatefulWidget {
   /// The direction the native bar lays its tabs out in: the first tab on the
   /// right for [TextDirection.rtl], with its badges, menus and split halves
   /// mirrored. Null takes the ambient [Directionality], so an app that
-  /// switches to Arabic in Dart gets a right-to-left native bar as it gets a
-  /// right-to-left fallback bar (#142).
+  /// switches to Arabic in Dart gets a right-to-left native bar (#142).
   final TextDirection? textDirection;
 
   /// Whether the tab bar automatically hides itself while a modal/sheet is
   /// presented over its route.
   ///
   /// On iOS, the underlying `UITabBar` is rendered as a native UIView via
-  /// hybrid composition. When a Flutter-rendered modal sheet (e.g. one
-  /// shown via `showCupertinoSheet`, `showCupertinoModalPopup`, or
-  /// `showModalBottomSheet`) is presented over the route containing this
-  /// tab bar, the platform view's z-order can interfere with the modal —
-  /// specifically, Flutter-rendered widgets inside the modal (notably
-  /// Material `TextField`s) may appear behind the tab bar's native layer
-  /// and become invisible (Issue #31).
+  /// hybrid composition. When a Flutter-rendered modal sheet is presented
+  /// over the route containing this tab bar, the platform view's z-order
+  /// can interfere with the modal — specifically, Flutter-rendered widgets
+  /// inside the modal (notably text fields) may appear behind the tab
+  /// bar's native layer and become invisible (Issue #31).
   ///
   /// When this is `true` (default), `CNTabBar` listens to its
   /// [ModalRoute.secondaryAnimation] and renders an empty `SizedBox` in
@@ -345,7 +331,7 @@ class CNTabBar extends StatefulWidget {
 
   /// Whether the tab bar's platform view is hidden from Flutter's scene
   /// while the enclosing route is animating in or out (e.g. during a
-  /// `CupertinoPageRoute` push or pop). Default: `true`.
+  /// page route's push or pop). Default: `true`.
   ///
   /// When a page containing a `UiKitView` is animated by Flutter, the
   /// `PlatformViewLayer` overlay can occlude Flutter content elsewhere
@@ -447,14 +433,13 @@ class _CNTabBarState extends State<CNTabBar> {
   // Search state
   bool _isSearchActive = false;
   String _searchText = '';
-  FocusNode? _searchFocusNode;
 
   // Issue #31: auto-hide while a modal/sheet is presented over this route.
   // We listen to a global modal depth counter maintained by
-  // [CNTabBarRouteObserver] (which the user wires into MaterialApp's
+  // [CNTabBarRouteObserver] (which the user wires into the app's
   // navigatorObservers). When depth > 0, a modal/sheet is on top and we
   // hide the platform view so its native UIView z-order doesn't conflict
-  // with Flutter-rendered modal content (notably Material TextFields).
+  // with Flutter-rendered modal content (notably text fields).
   bool _modalUp = false;
 
   // Issue #29 follow-up: auto-hide while the enclosing route is animating
@@ -466,8 +451,7 @@ class _CNTabBarState extends State<CNTabBar> {
   Animation<double>? _secondaryRouteAnim;
 
   bool get _isDark => ThemeHelper.isDark(context);
-  Color? get _effectiveTint =>
-      widget.tint ?? ThemeHelper.getPrimaryColor(context);
+  Color? get _effectiveTint => widget.tint;
 
   // Whether search mode is enabled
   bool get _hasSearch => widget.searchItem != null;
@@ -481,28 +465,19 @@ class _CNTabBarState extends State<CNTabBar> {
   int _prepRetries = 0;
   bool _preparing = false;
 
-  /// Native preparation failed and every retry is used up. The bar then
-  /// shows its Flutter fallback instead of the empty slot it keeps while
-  /// preparing, so a failure never leaves the app without a tab bar.
-  bool _prepFailed = false;
-
   @override
   void initState() {
     super.initState();
     widget.searchController?.addListener(_onSearchControllerChanged);
-    if (_hasSearch) {
-      _searchFocusNode = FocusNode();
-    }
     if (!PlatformViewGuard.isReady) {
       PlatformViewGuard.ensureScheduled();
       PlatformViewGuard.readyNotifier.addListener(_onPlatformViewGuardReady);
     }
     if (widget.autoHideOnModal) {
-      // Split-search variant (iOS 26+) uses an UNCLIPPED native container
-      // so the floating search orb can render above the bar's top edge.
-      // That lets the bar's drop shadow bleed through popup-type sheets
-      // (showCupertinoModalPopup, showModalBottomSheet, showBottomSheet)
-      // which the narrow Sheet-only `modalDepth` heuristic doesn't catch.
+      // Split-search variant uses an UNCLIPPED native container so the
+      // floating search orb can render above the bar's top edge. That
+      // lets the bar's drop shadow bleed through popup-type sheets, which
+      // the narrow Sheet-only `modalDepth` heuristic doesn't catch.
       // For the search variant, listen to the broader `anyModalDepth`
       // instead so we hide for any modal-like overlay. Regular tab bar
       // keeps the narrow heuristic (avoids flash on small popups).
@@ -555,10 +530,6 @@ class _CNTabBarState extends State<CNTabBar> {
       oldWidget.searchController?.removeListener(_onSearchControllerChanged);
       widget.searchController?.addListener(_onSearchControllerChanged);
     }
-    // Handle search item changes
-    if (_hasSearch && _searchFocusNode == null) {
-      _searchFocusNode = FocusNode();
-    }
     if (oldWidget.autoHideOnPageTransition != widget.autoHideOnPageTransition) {
       if (widget.autoHideOnPageTransition) {
         _attachSecondaryRouteAnim();
@@ -577,7 +548,6 @@ class _CNTabBarState extends State<CNTabBar> {
       _prepGeneration++;
       _preparing = false;
       _prepRetries = 0;
-      _prepFailed = false;
       _creationParams = null;
       _scheduleNativePreparation();
     }
@@ -623,7 +593,6 @@ class _CNTabBarState extends State<CNTabBar> {
     CNTabBarRouteObserver.anyModalDepth.removeListener(_onModalDepthChanged);
     _secondaryRouteAnim?.removeListener(_onSecondaryRouteAnimChanged);
     _secondaryRouteAnim = null;
-    _searchFocusNode?.dispose();
     _channel?.setMethodCallHandler(null);
     _channel = null;
     super.dispose();
@@ -641,10 +610,6 @@ class _CNTabBarState extends State<CNTabBar> {
   /// Uses a generation token so that if the widget is disposed or a new
   /// preparation supersedes this one, the stale result is silently dropped.
   void _scheduleNativePreparation() {
-    final isIOSOrMacOS =
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-    if (!(isIOSOrMacOS && PlatformVersion.shouldUseNativeControls)) return;
     if (_preparing) return;
 
     _preparing = true;
@@ -664,7 +629,7 @@ class _CNTabBarState extends State<CNTabBar> {
         .catchError((Object e) {
           if (!mounted || gen != _prepGeneration) return;
           _preparing = false;
-          // Never stay on the Flutter fallback in silence: say why, and try again a little later (an asset or
+          // Never leave the slot empty in silence: say why, and try again a little later (an asset or
           // the first frame may simply not have been ready yet).
           debugPrint('[CNTabBar] native preparation failed: $e');
           if (_prepRetries < 2) {
@@ -674,8 +639,6 @@ class _CNTabBarState extends State<CNTabBar> {
                 _scheduleNativePreparation();
               }
             });
-          } else {
-            setState(() => _prepFailed = true);
           }
         });
   }
@@ -711,20 +674,12 @@ class _CNTabBarState extends State<CNTabBar> {
 
   @override
   Widget build(BuildContext context) {
+    requireApplePlatform('CNTabBar');
     assert(
       widget.items.every((e) => e.menuItems?.isEmpty != true),
       'CNTabBarItem.menuItems needs at least one entry; pass null for a '
       'plain item.',
     );
-    final isIOSOrMacOS =
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-    final shouldUseNative =
-        isIOSOrMacOS && PlatformVersion.shouldUseNativeControls;
-
-    if (!shouldUseNative) {
-      return _buildFlutterFallback(context);
-    }
 
     final h = widget.height ?? _intrinsicHeight ?? 50.0;
 
@@ -733,16 +688,13 @@ class _CNTabBarState extends State<CNTabBar> {
     // previous-isolate view registrations yet.
     //
     // While waiting (guard pending, or async creation params not ready
-    // on the first frame) keep the slot empty: the CupertinoTabBar
-    // fallback would flash the pre-iOS 26 bar before Liquid Glass lands.
+    // on the first frame) keep the slot empty.
     if (!PlatformViewGuard.isReady) {
       PlatformViewGuard.ensureScheduled();
       return SizedBox(height: h);
     }
 
-    if (_creationParams == null) {
-      return _prepFailed ? _buildFlutterFallback(context) : SizedBox(height: h);
-    }
+    if (_creationParams == null) return SizedBox(height: h);
 
     // Issue #31: when a modal/sheet is presented over our route, hide
     // the native tab bar so its UIView z-order can't conflict with
@@ -858,7 +810,7 @@ class _CNTabBarState extends State<CNTabBar> {
   Future<Map<String, dynamic>> _prepareCreationParams() async {
     // One snapshot for every step: preparation awaits several times, and an app may change its items in
     // between (a tab added once its data loads). Reading items after each await mixed the old list
-    // with the new one, indexed past its end and threw, which left the bar on the Flutter fallback.
+    // with the new one, indexed past its end and threw, which left the bar's slot empty.
     final items = widget.items;
     // Render custom icons (the only truly async step for most configs)
     final iconBytes = await _renderCustomIcons();
@@ -1142,8 +1094,7 @@ class _CNTabBarState extends State<CNTabBar> {
     // Force refresh for label rendering (Issue #6: sporadic missing
     // labels with 5 items). The Swift-side `refresh` cycles
     // `bar.selectedItem` through every tab to force UITabBar layout,
-    // then restores the original. We need this on iOS 26 too — the
-    // missing-label bug isn't limited to iOS < 16.
+    // then restores the original.
     //
     // To avoid the visible "tabs activate in sequence on launch" glitch
     // (Issue #35), the Swift refresh runs the whole cycle in one main-queue
@@ -1554,496 +1505,6 @@ class _CNTabBarState extends State<CNTabBar> {
       });
     } catch (_) {}
   }
-
-  /// A tap on the Flutter fallback: an item with [CNTabBarItem.menuItems]
-  /// opens its menu as an action sheet instead of being selected.
-  Future<void> _onFallbackTap(int index) async {
-    final action = widget.items[index].onPressed;
-    if (action != null) {
-      action();
-      return;
-    }
-    final menuItems = widget.items[index].menuItems;
-    if (menuItems == null) {
-      widget.onTap(index);
-      return;
-    }
-    final path = await showPopupMenuFallbackSheet(
-      context,
-      menuItems,
-      title: widget.items[index].label,
-    );
-    if (path != null && mounted) {
-      widget.onMenuSelected?.call(index, List.unmodifiable(path));
-    }
-  }
-
-  /// Names an icon-only tab for screen readers ([CNTabBarItem.semanticLabel]).
-  static Widget _withSemanticLabel(CNTabBarItem item, Widget icon) {
-    final name = item.semanticLabel;
-    if (name == null || name.isEmpty) return icon;
-    return Semantics(
-      label: name,
-      child: ExcludeSemantics(child: icon),
-    );
-  }
-
-  /// Builds the Flutter fallback for non-iOS 26+ platforms.
-  /// Includes search functionality when searchItem is provided.
-  Widget _buildFlutterFallback(BuildContext context) {
-    final tintColor = widget.tint ?? ThemeHelper.getPrimaryColor(context);
-    final style = widget.searchItem?.style ?? const CNTabBarSearchStyle();
-
-    // If no search item, just return regular CupertinoTabBar
-    if (!_hasSearch) {
-      Widget tabBar = CupertinoTabBar(
-        items: [
-          for (final item in widget.items)
-            BottomNavigationBarItem(
-              icon: _withSemanticLabel(
-                item,
-                _withBadge(item, _buildTabIcon(item, isActive: false)),
-              ),
-              activeIcon: _withSemanticLabel(
-                item,
-                _withBadge(item, _buildTabIcon(item, isActive: true)),
-              ),
-              label: item.label,
-            ),
-        ],
-        currentIndex: widget.currentIndex,
-        onTap: _onFallbackTap,
-        backgroundColor: widget.backgroundColor,
-        inactiveColor: CupertinoColors.inactiveGray,
-        activeColor: tintColor,
-      );
-
-      // Apply custom font family via CupertinoTheme when specified.
-      // CupertinoTabBar derives its label style from the theme typography.
-      if (widget.labelFontFamily != null) {
-        tabBar = CupertinoTheme(
-          data: CupertinoTheme.of(context).copyWith(
-            textTheme: CupertinoTheme.of(context).textTheme.copyWith(
-              tabLabelTextStyle: TextStyle(
-                fontFamily: widget.labelFontFamily,
-                fontSize: widget.labelFontSize ?? 10.0,
-                fontWeight: widget.labelFontWeight,
-              ),
-            ),
-          ),
-          child: tabBar,
-        );
-      }
-
-      return SizedBox(height: widget.height, child: tabBar);
-    }
-
-    // With search: build a custom layout that mimics iOS 26 behavior
-    final buttonSize = style.buttonSize ?? 44.0;
-    final iconSize = style.iconSize ?? 20.0;
-    final spacing = style.spacing ?? 12.0;
-    final contentPadding =
-        style.contentPadding ??
-        const EdgeInsets.symmetric(horizontal: 16, vertical: 8);
-
-    return Container(
-      height: widget.height ?? 50,
-      padding: contentPadding,
-      child: Row(
-        children: [
-          // Left side: Tab items or collapsed indicator
-          Expanded(
-            child: AnimatedSwitcher(
-              duration:
-                  style.animationDuration ?? const Duration(milliseconds: 400),
-              child: _isSearchActive
-                  ? _buildCollapsedTabIndicator(
-                      context,
-                      tintColor,
-                      buttonSize,
-                      iconSize,
-                      style,
-                    )
-                  : _buildTabItems(context, tintColor),
-            ),
-          ),
-          SizedBox(width: spacing),
-          // Right side: Search button or expanded search bar
-          AnimatedSwitcher(
-            duration:
-                style.animationDuration ?? const Duration(milliseconds: 400),
-            child: _isSearchActive
-                ? _buildExpandedSearchBar(context, tintColor, style)
-                : _buildSearchButton(
-                    context,
-                    tintColor,
-                    buttonSize,
-                    iconSize,
-                    style,
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Old method kept for Flutter fallback compatibility
-  Widget _buildCollapsedTabIndicator(
-    BuildContext context,
-    Color tintColor,
-    double buttonSize,
-    double iconSize,
-    CNTabBarSearchStyle style,
-  ) {
-    final collapsedIcon =
-        style.collapsedTabIcon?.name ??
-        widget.items.first.icon?.name ??
-        'square.grid.2x2';
-
-    return GestureDetector(
-      onTap: () {
-        // Unfocus and close keyboard first
-        _searchFocusNode?.unfocus();
-        setState(() => _isSearchActive = false);
-        widget.searchItem?.onSearchActiveChanged?.call(false);
-        widget.searchController?.updateFromNative(isActive: false);
-        // Notify native iOS to deactivate search
-        final channel = _channel;
-        if (channel != null) {
-          unawaited(channel.invokeOptionalMethod('deactivateSearch'));
-        }
-      },
-      child: Container(
-        width: buttonSize,
-        height: buttonSize,
-        decoration: BoxDecoration(
-          color: CupertinoColors.systemGrey6.resolveFrom(context),
-          borderRadius: BorderRadius.circular(buttonSize / 2),
-        ),
-        child: CNIcon(
-          symbol: CNSymbol(collapsedIcon),
-          size: iconSize,
-          color: style.activeIconColor ?? tintColor,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTabItems(BuildContext context, Color tintColor) {
-    return Container(
-      decoration: BoxDecoration(
-        color: CupertinoColors.systemGrey6.resolveFrom(context),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (int i = 0; i < widget.items.length; i++)
-            Flexible(
-              child: GestureDetector(
-                onTap: () => _onFallbackTap(i),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _withBadge(
-                        widget.items[i],
-                        SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: FittedBox(
-                            child: _buildTabIcon(
-                              widget.items[i],
-                              isActive: widget.currentIndex == i,
-                            ),
-                          ),
-                        ),
-                        inline: true,
-                      ),
-                      if (widget.items[i].label != null &&
-                          widget.items[i].label!.isNotEmpty) ...[
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            widget.items[i].label!,
-                            style: TextStyle(
-                              fontFamily: widget.labelFontFamily,
-                              fontSize: widget.labelFontSize ?? 12,
-                              fontWeight: widget.currentIndex == i
-                                  ? FontWeight.w600
-                                  : FontWeight.normal,
-                              color: widget.currentIndex == i
-                                  ? tintColor
-                                  : CupertinoColors.inactiveGray,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 1,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSearchButton(
-    BuildContext context,
-    Color tintColor,
-    double buttonSize,
-    double iconSize,
-    CNTabBarSearchStyle style,
-  ) {
-    final searchSymbol = widget.searchItem?.icon?.name ?? 'magnifyingglass';
-    final autoActivate =
-        widget.searchItem?.automaticallyActivatesSearch ?? true;
-
-    return GestureDetector(
-      onTap: () {
-        setState(() => _isSearchActive = true);
-        widget.searchItem?.onSearchActiveChanged?.call(true);
-        widget.searchController?.updateFromNative(isActive: true);
-        // Auto-focus search field if enabled
-        if (autoActivate) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            _searchFocusNode?.requestFocus();
-          });
-        }
-      },
-      child: Container(
-        width: buttonSize,
-        height: buttonSize,
-        decoration: BoxDecoration(
-          color: CupertinoColors.systemGrey6.resolveFrom(context),
-          borderRadius: BorderRadius.circular(buttonSize / 2),
-        ),
-        child: CNIcon(
-          symbol: CNSymbol(searchSymbol),
-          size: iconSize,
-          color: style.iconColor ?? CupertinoColors.secondaryLabel,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildExpandedSearchBar(
-    BuildContext context,
-    Color tintColor,
-    CNTabBarSearchStyle style,
-  ) {
-    final searchSymbol = widget.searchItem?.icon?.name ?? 'magnifyingglass';
-    final padding =
-        style.searchBarPadding ??
-        const EdgeInsets.symmetric(horizontal: 12, vertical: 8);
-
-    return Expanded(
-      child: Container(
-        height: style.searchBarHeight ?? 36,
-        decoration: BoxDecoration(
-          color:
-              style.searchBarBackgroundColor ??
-              CupertinoColors.systemGrey6.resolveFrom(context),
-          borderRadius: BorderRadius.circular(
-            style.searchBarBorderRadius ?? (style.searchBarHeight ?? 36) / 2,
-          ),
-        ),
-        padding: padding,
-        child: Row(
-          children: [
-            CNIcon(
-              symbol: CNSymbol(searchSymbol),
-              size: (style.iconSize ?? 20) * 0.8,
-              color:
-                  style.searchBarPlaceholderColor ??
-                  CupertinoColors.secondaryLabel,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: CupertinoTextField.borderless(
-                focusNode: _searchFocusNode,
-                autofocus: false, // Never auto-focus - we control this manually
-                placeholder: widget.searchItem?.placeholder ?? 'Search',
-                placeholderStyle: TextStyle(
-                  color:
-                      style.searchBarPlaceholderColor ??
-                      CupertinoColors.secondaryLabel,
-                ),
-                style: TextStyle(
-                  color: style.searchBarTextColor ?? CupertinoColors.label,
-                ),
-                onChanged: (text) {
-                  setState(() => _searchText = text);
-                  widget.searchItem?.onSearchChanged?.call(text);
-                  widget.searchController?.updateFromNative(text: text);
-                },
-                onSubmitted: (text) {
-                  widget.searchItem?.onSearchSubmit?.call(text);
-                },
-              ),
-            ),
-            if (style.showClearButton && _searchText.isNotEmpty)
-              GestureDetector(
-                onTap: () {
-                  setState(() => _searchText = '');
-                  widget.searchItem?.onSearchChanged?.call('');
-                  widget.searchController?.updateFromNative(text: '');
-                },
-                child: Icon(
-                  CupertinoIcons.xmark_circle_fill,
-                  size: (style.iconSize ?? 20) * 0.8,
-                  color:
-                      style.clearButtonColor ?? CupertinoColors.secondaryLabel,
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Puts [item]'s badge on a fallback [icon] at the size and place
-  /// `UITabBarItem` draws it on iOS 18, measured against the icon's glyph.
-  /// Stacked (icon above label): an 18pt badge whose centre sits 4.5pt past
-  /// the icon's trailing edge, top-aligned with it. [inline] (icon beside
-  /// label, as in landscape): a 14pt badge whose trailing edge is pinned, so
-  /// a longer count grows over the icon, not the label. A dot goes where
-  /// `CNDotTabBar` puts it. Null and empty badges show nothing, as in the
-  /// native `applyBadge`. VoiceOver reads the count as the tab's value; a dot
-  /// has none. The icon keeps the same place in the tree whether or not there
-  /// is a badge, so adding or clearing one does not rebuild it.
-  Widget _withBadge(CNTabBarItem item, Widget icon, {bool inline = false}) {
-    final badge = item.badge;
-    final hasBadge = badge != null && badge.isNotEmpty;
-    final dot = badge == CNTabBarItem.dotBadge;
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    return Semantics(
-      value: hasBadge && !dot ? badge : null,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          icon,
-          if (hasBadge && dot)
-            const PositionedDirectional(
-              end: -TabBadgeDot.size * 0.35,
-              top: -TabBadgeDot.size * 0.3,
-              child: TabBadgeDot(),
-            )
-          else if (hasBadge && inline)
-            PositionedDirectional(
-              end: -5.5,
-              top: -2.5,
-              child: TabBadge(
-                badge,
-                height: 14,
-                fontSize: 10,
-                fontWeight: FontWeight.w400,
-              ),
-            )
-          else if (hasBadge)
-            PositionedDirectional(
-              end: -4.5,
-              top: 0,
-              child: FractionalTranslation(
-                translation: Offset(rtl ? -0.5 : 0.5, 0),
-                child: TabBadge(
-                  badge,
-                  height: 18,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w400,
-                  padding: 5.5,
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// Builds an icon widget for the tab bar fallback.
-  /// Priority: imageAsset > customIcon > icon (SF Symbol)
-  ///
-  /// Mirrors the native sizing precedence used in [_prepareCreationParams]:
-  /// bar-level [CNTabBar.iconSize] wins, then per-item icon/imageAsset size,
-  /// finally the standard 25pt tab-bar icon size.
-  Widget _buildTabIcon(CNTabBarItem item, {required bool isActive}) {
-    const defaultSize = 25.0;
-
-    // Check for image asset (highest priority). An asset without a colour of its own takes the bar's active
-    // or inactive colour (CupertinoTabBar's IconTheme), as the native bar tints it; untinted, a template
-    // image drew black.
-    CNImageAsset tinted(CNImageAsset asset, Color? color) =>
-        asset.color != null || color == null
-        ? asset
-        : CNImageAsset(
-            asset.assetPath,
-            imageData: asset.imageData,
-            imageFormat: asset.imageFormat,
-            size: asset.size,
-            color: color,
-            mode: asset.mode,
-            gradient: asset.gradient,
-          );
-    if (isActive && item.activeImageAsset != null) {
-      return Builder(
-        builder: (context) => CNIcon(
-          imageAsset: tinted(
-            item.activeImageAsset!,
-            IconTheme.of(context).color,
-          ),
-          size: widget.iconSize ?? item.activeImageAsset!.size,
-        ),
-      );
-    }
-    if (item.imageAsset != null) {
-      return Builder(
-        builder: (context) => CNIcon(
-          imageAsset: tinted(item.imageAsset!, IconTheme.of(context).color),
-          size: widget.iconSize ?? item.imageAsset!.size,
-        ),
-      );
-    }
-
-    // Check for custom icon (medium priority)
-    if (isActive && item.activeCustomIcon != null) {
-      return Icon(
-        item.activeCustomIcon,
-        size: widget.iconSize ?? item.activeIcon?.size ?? defaultSize,
-      );
-    }
-    if (item.customIcon != null) {
-      return Icon(
-        item.customIcon,
-        size: widget.iconSize ?? item.icon?.size ?? defaultSize,
-      );
-    }
-
-    // Check for SF Symbol (lowest priority)
-    if (isActive && item.activeIcon != null) {
-      return CNIcon(
-        symbol: item.activeIcon,
-        size: widget.iconSize ?? item.activeIcon!.size,
-        color: item.activeIcon!.color,
-      );
-    }
-    if (item.icon != null) {
-      return CNIcon(
-        symbol: item.icon,
-        size: widget.iconSize ?? item.icon!.size,
-        color: item.icon!.color,
-      );
-    }
-
-    // Fallback to empty circle if nothing provided
-    return Icon(CupertinoIcons.circle, size: widget.iconSize ?? defaultSize);
-  }
 }
 
 /// `NavigatorObserver` that lets [CNTabBar] auto-hide while a modal/sheet
@@ -2051,13 +1512,11 @@ class _CNTabBarState extends State<CNTabBar> {
 ///
 /// **Why it exists**: on iOS, `CNTabBar` is rendered as a native UITabBar
 /// inside a Flutter `UiKitView`. When a Flutter-rendered modal sheet is
-/// presented over the same route (e.g. via `showCupertinoSheet`,
-/// `showCupertinoModalPopup`, or `showModalBottomSheet`), Flutter's hybrid
-/// composition can leave the tab bar's UIView at a higher z-index than
-/// the modal's Flutter content — making Material `TextField`s inside the
-/// modal invisible and letting the tab bar bleed through during sheet
-/// drags. (Cupertino has the same trade-off: `UITabBarController` would
-/// solve it natively, but that requires owning the whole nav stack.)
+/// presented over the same route, Flutter's hybrid composition can leave
+/// the tab bar's UIView at a higher z-index than the modal's Flutter
+/// content — making text fields inside the modal invisible and letting
+/// the tab bar bleed through during sheet drags. (`UITabBarController`
+/// would solve it natively, but that requires owning the whole nav stack.)
 ///
 /// **What it does**: tracks the depth of modal/popup/sheet/dialog routes
 /// on every navigator it's attached to, exposed via [modalDepth]. When
@@ -2066,16 +1525,9 @@ class _CNTabBarState extends State<CNTabBar> {
 /// what iOS does natively when a UIViewController presents a full-screen
 /// modal over a UITabBarController.
 ///
-/// **Setup** (one line per app):
+/// **Setup** (one line per app, on the app widget or its `Navigator`):
 /// ```dart
-/// MaterialApp(
-///   navigatorObservers: [CNTabBarRouteObserver()],
-///   // ...
-/// )
-/// ```
-/// or for `CupertinoApp`:
-/// ```dart
-/// CupertinoApp(
+/// WidgetsApp(
 ///   navigatorObservers: [CNTabBarRouteObserver()],
 ///   // ...
 /// )
@@ -2095,7 +1547,7 @@ class CNTabBarRouteObserver extends NavigatorObserver {
 
   /// Broader notifier that also counts popups (action sheets, bottom
   /// sheets, dialogs) — anything that sits above a route as a ModalRoute/
-  /// PopupRoute. Used by [CNButton] (and other iOS 26 glass widgets) to
+  /// PopupRoute. Used by [CNButton] (and other glass widgets) to
   /// enable halo-containment clipping while any kind of sheet/popup is
   /// on top, not just full-screen "Sheet" routes.
   static final ValueNotifier<int> _anyModalDepth = ValueNotifier<int>(0);
@@ -2106,15 +1558,14 @@ class CNTabBarRouteObserver extends NavigatorObserver {
 
   /// Manually bump [anyModalDepth] up by one. Pair with
   /// [markAnyModalInactive] once the modal is dismissed. Useful for
-  /// non-route-based overlays that `NavigatorObserver` cannot see —
-  /// notably `Scaffold.showBottomSheet` (persistent bottom sheets),
-  /// which are anchored to Scaffold state instead of the Navigator.
+  /// non-route-based overlays that `NavigatorObserver` cannot see, such
+  /// as a sheet shown in an `Overlay` instead of through the Navigator.
   ///
   /// Example:
   /// ```dart
-  /// final controller = Scaffold.of(context).showBottomSheet(...);
   /// CNTabBarRouteObserver.markAnyModalActive();
-  /// controller.closed.whenComplete(CNTabBarRouteObserver.markAnyModalInactive);
+  /// await showMyOverlaySheet(context);
+  /// CNTabBarRouteObserver.markAnyModalInactive();
   /// ```
   static void markAnyModalActive() {
     _anyModalDepth.value = _anyModalDepth.value + 1;
@@ -2131,16 +1582,14 @@ class CNTabBarRouteObserver extends NavigatorObserver {
   /// position-aware hide (only widgets whose own rect intersects this rect
   /// get destroyed, instead of every CN-widget on the host page).
   ///
-  /// Published by the probe widget injected by `CNBottomSheet.show` (or
-  /// `CNBottomSheet.showCupertino`), or a `CNSheetGeometryProbe`. Without
-  /// one, [routeModalRect] (measured from the modal route) is used.
+  /// Published by a `CNSheetGeometryProbe`. Without one, [routeModalRect] (measured from the modal route) is used.
   static final ValueNotifier<Rect?> _topModalRect = ValueNotifier<Rect?>(null);
 
   /// Read-only listenable of the live top-modal sheet rect (see
   /// [_topModalRect] for details).
   static ValueListenable<Rect?> get topModalRect => _topModalRect;
 
-  /// Internal API for the probe widget inside `CNBottomSheet`. Pass `null`
+  /// Internal API for `CNSheetGeometryProbe`. Pass `null`
   /// to clear (probe dispose).
   static void publishTopModalRect(Rect? rect) {
     _topModalRect.value = rect;
@@ -2313,13 +1762,11 @@ class CNTabBarRouteObserver extends NavigatorObserver {
 
   /// Heuristic for "is this route a full-screen-ish sheet that should
   /// trigger tab-bar auto-hide?". Intentionally narrow: only matches
-  /// routes whose runtime type name contains `Sheet`. This catches the
-  /// two full-screen-ish sheet routes that benefit from auto-hide:
-  ///   - `CupertinoSheetRoute` (PageRoute, full-screen Cupertino sheet)
-  ///   - `ModalBottomSheetRoute` (PopupRoute, Material bottom sheet)
+  /// routes whose runtime type name contains `Sheet`: the full-screen-ish
+  /// sheet routes that benefit from auto-hide.
   ///
   /// Routes we intentionally DO NOT match here:
-  ///   - `CupertinoModalPopupRoute` / other action-sheet popups: they
+  ///   - Action-sheet popups (route names with `Popup`): they
   ///     cover only a small portion of the screen and dismiss quickly,
   ///     making the platform-view recreate-and-restore visible as an
   ///     ugly index-jump animation. The Swift-side `clipsToBounds = true`
@@ -2327,7 +1774,7 @@ class CNTabBarRouteObserver extends NavigatorObserver {
   ///     own here, so we don't need to hide.
   ///   - `DialogRoute` / `RawDialogRoute`: dialogs sit center-screen and
   ///     do not fully cover the tab bar; their scrim handles dimming.
-  ///   - Regular `PageRoute` pushes (Material/Cupertino page routes):
+  ///   - Regular `PageRoute` pushes:
   ///     the new page replaces the current view entirely, so the tab
   ///     bar is offscreen anyway.
   bool _isModal(Route<dynamic> route) {
@@ -2365,7 +1812,7 @@ class CNTabBarRouteObserver extends NavigatorObserver {
       _modalDepth.value = next < 0 ? 0 : next;
     }
     if (_isAnyModal(route)) {
-      // Broad counter drives CNButton's native iOS 26 halo-containment clip.
+      // Broad counter drives CNButton's native halo-containment clip.
       // Releasing the clip synchronously at t=0 of the route's exit animation
       // lets the Liquid Glass halo leak outside the platform-view bounds for
       // the 1+ frames before the sheet's pixels clear (Issue #37). Defer the

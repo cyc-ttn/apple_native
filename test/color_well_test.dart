@@ -1,6 +1,6 @@
 import 'dart:ui' show ColorSpace;
 
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -11,13 +11,9 @@ class _Host extends StatefulWidget {
   const _Host({
     super.key,
     this.initial = CupertinoColors.systemIndigo,
-    this.supportsAlpha = true,
-    this.enabled = true,
   });
 
   final Color initial;
-  final bool supportsAlpha;
-  final bool enabled;
 
   @override
   State<_Host> createState() => _HostState();
@@ -34,84 +30,33 @@ class _HostState extends State<_Host> {
 
   @override
   Widget build(BuildContext context) => CupertinoApp(
-    theme: CupertinoThemeData(brightness: brightness),
-    home: Center(
-      child: CNColorWell(
-        color: color,
-        title: title,
-        supportsAlpha: widget.supportsAlpha,
-        supportsEyedropper: supportsEyedropper,
-        enabled: widget.enabled,
-        semanticLabel: 'Accent color',
-        onChanged: (c) {
-          changes.add(c);
-          setState(() => color = c);
-        },
+    home: Builder(
+      builder: (context) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(platformBrightness: brightness),
+        child: Center(
+          child: CNColorWell(
+            color: color,
+            title: title,
+            supportsAlpha: true,
+            supportsEyedropper: supportsEyedropper,
+            enabled: true,
+            semanticLabel: 'Accent color',
+            onChanged: (c) {
+              changes.add(c);
+              setState(() => color = c);
+            },
+          ),
+        ),
       ),
     ),
   );
 }
 
 void main() {
-  group('CNColorWell fallback', () {
-    // The test host takes the Flutter fallback on Android.
-    final android = TargetPlatformVariant.only(TargetPlatform.android);
-
-    testWidgets('is a button named by its label, valued by its colour', (
-      tester,
-    ) async {
-      final semantics = tester.ensureSemantics();
-      await tester.pumpWidget(const _Host());
-      expect(
-        tester.getSemantics(find.bySemanticsLabel('Accent color')),
-        isSemantics(
-          label: 'Accent color',
-          value: 'Indigo',
-          isButton: true,
-          hasEnabledState: true,
-          isEnabled: true,
-          hasTapAction: true,
-        ),
-      );
-      semantics.dispose();
-    }, variant: android);
-
-    testWidgets('opens a palette whose swatches report the colour', (
-      tester,
-    ) async {
-      final key = GlobalKey<_HostState>();
-      await tester.pumpWidget(
-        _Host(key: key, initial: const Color(0x80FF0000)),
-      );
-      await tester.tap(find.byType(CNColorWell));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Accent Color'), findsOneWidget);
-      expect(find.byType(CupertinoSlider), findsOneWidget);
-      await tester.tap(find.bySemanticsLabel('Teal'));
-      await tester.pump();
-      // The resolved light system teal, keeping the 50 % opacity.
-      expect(key.currentState!.changes.single.toARGB32(), 0x805AC8FA);
-
-      await tester.tap(find.bySemanticsLabel('Dismiss'));
-      await tester.pumpAndSettle();
-      expect(find.text('Accent Color'), findsNothing);
-    }, variant: android);
-
-    testWidgets('has no opacity slider without supportsAlpha', (tester) async {
-      await tester.pumpWidget(const _Host(supportsAlpha: false));
-      await tester.tap(find.byType(CNColorWell));
-      await tester.pumpAndSettle();
-      expect(find.byType(CupertinoSlider), findsNothing);
-    }, variant: android);
-
-    testWidgets('a disabled well does not open', (tester) async {
-      await tester.pumpWidget(const _Host(enabled: false));
-      await tester.tap(find.byType(CNColorWell));
-      await tester.pumpAndSettle();
-      expect(find.text('Accent Color'), findsNothing);
-    }, variant: android);
-  });
+  testWidgets('throws UnsupportedError off iOS and macOS', (tester) async {
+    await tester.pumpWidget(const _Host());
+    expect(tester.takeException(), isUnsupportedError);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   group('CNColorWell native', () {
     late List<MethodCall> calls;
@@ -195,7 +140,6 @@ void main() {
         expect(sent(), isEmpty, reason: 'nothing changed since creation');
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
     );
 
     testWidgets(
@@ -214,7 +158,6 @@ void main() {
         expect(creationParams()['color'], 0xFF00FF00);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
     );
 
     testWidgets(
@@ -233,11 +176,10 @@ void main() {
         expect(sent(), isEmpty);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
     );
 
     testWidgets(
-      'sends option changes, the theme and the re-resolved colour',
+      'sends option changes and the platform brightness',
       (tester) async {
         final key = await pumpNative(tester);
         key.currentState!.update(() {
@@ -253,13 +195,10 @@ void main() {
         expect(sent(), [
           'setOptions {supportsAlpha: true, supportsEyedropper: false, '
               'title: null}',
-          // systemIndigo's dark variant, sent once.
-          'setColor {color: ${0xFF5E5CE6}}',
           'setBrightness {isDark: true}',
         ]);
         await finish(tester);
       },
-      skip: !PlatformVersion.shouldUseNativeGlass,
     );
   });
 }

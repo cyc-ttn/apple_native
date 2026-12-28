@@ -1,15 +1,15 @@
-/// Native Cupertino widgets for Flutter with Liquid Glass support.
+/// Native iOS and macOS widgets for Flutter with Liquid Glass support.
 ///
 /// This library provides native iOS and macOS widgets including buttons,
-/// sliders, switches, tab bars, and more. Supports Liquid Glass effects
-/// on iOS 26+ and macOS 26+.
+/// sliders, switches, tab bars, and more, with Liquid Glass effects. It
+/// requires iOS 26 or macOS 26.
 ///
 /// ## Getting Started
 ///
-/// Import this library to access all Cupertino native widgets:
+/// Import this library to access the native widgets:
 ///
 /// ```dart
-/// import 'package:cupertino_native_better/cupertino_native.dart';
+/// import 'package:apple_native/cupertino_native.dart';
 /// ```
 ///
 /// ## Available Components

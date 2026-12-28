@@ -2,7 +2,7 @@
 // views on every macOS; CNFloatingIsland and CNGlassCard's spotlight have no
 // AppKit view and stay in Flutter.
 
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -109,7 +109,7 @@ class _ButtonHostState extends State<_ButtonHost> {
 
 void main() {
   // Native AppKit controls need the macOS host the tests run on.
-  final skip = !PlatformVersion.shouldUseNativeControls;
+  final skip = !(PlatformVersion.isIOS || PlatformVersion.isMacOS);
 
   testWidgets('CNButton is an AppKit view on macOS', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
@@ -229,17 +229,16 @@ void main() {
     skip: skip,
   );
 
-  testWidgets('CNFloatingIsland stays in Flutter on macOS', (tester) async {
+  testWidgets('CNFloatingIsland throws on macOS', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     _mockNative(tester);
     await tester.pumpWidget(
       _app(const CNFloatingIsland(collapsed: Text('Now Playing'))),
     );
-    await tester.pumpAndSettle();
 
-    // No native island; its Flutter pill may use the native glass.
+    // iOS only: there is no native island on macOS.
+    expect(tester.takeException(), isUnsupportedError);
     expect(_created.containsKey('CNFloatingIsland'), isFalse);
-    expect(find.text('Now Playing'), findsOneWidget);
     await _finish(tester);
   }, skip: skip);
 

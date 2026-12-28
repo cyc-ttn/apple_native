@@ -1,17 +1,15 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../channel/params.dart';
 import '../style/sf_symbol.dart';
 import '../utils/icon_renderer.dart';
 import '../utils/modal_hide_mixin.dart';
+import '../utils/platform_guard.dart';
 import '../utils/theme_helper.dart';
-import '../utils/version_detector.dart';
-import 'icon.dart';
 import 'sidebar.dart';
-import 'tab_badge.dart';
 import 'tab_bar.dart' show CNTabBarItem;
 
 /// How [CNTabRail] draws its items.
@@ -35,11 +33,11 @@ enum CNTabRailStyle {
 /// horizontal; this widget is its vertical counterpart and takes the same
 /// [CNTabBarItem]s. [CNTabScaffold] switches between the two automatically.
 ///
-/// Native Liquid Glass on iOS 26 and later. On macOS it is a native sidebar
-/// list, a [CNSidebar]: the [CNTabRailStyle.sidebar] style shows each tab's
-/// icon and label as a sidebar row, the [CNTabRailStyle.rail] style only the
-/// icons (the label is the tooltip and the VoiceOver label). A
-/// Cupertino-drawn fallback elsewhere.
+/// Native Liquid Glass on iOS. On macOS it is a native sidebar list, a
+/// [CNSidebar]: the [CNTabRailStyle.sidebar] style shows each tab's icon
+/// and label as a sidebar row, the [CNTabRailStyle.rail] style only the
+/// icons (the label is the tooltip and the VoiceOver label). Throws
+/// [UnsupportedError] on any platform but iOS and macOS.
 class CNTabRail extends StatefulWidget {
   /// Creates a vertical tab rail.
   const CNTabRail({
@@ -68,7 +66,7 @@ class CNTabRail extends StatefulWidget {
   /// Rail or sidebar.
   final CNTabRailStyle style;
 
-  /// Colour of the selected tab. Defaults to the theme's primary colour.
+  /// Colour of the selected tab. Null keeps the system accent colour.
   final Color? tint;
 
   /// When true (default), the native rail is not drawn while its page is
@@ -123,14 +121,7 @@ class _CNTabRailState extends State<CNTabRail>
   Map<String, Object?>? _lastStyle;
 
   bool get _useNative =>
-      !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.iOS &&
-      PlatformVersion.shouldUseNativeGlass;
-
-  bool get _useMacSidebar =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
-
-  Color? get _tint => widget.tint ?? ThemeHelper.getPrimaryColor(context);
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   @override
   void didChangeDependencies() {
@@ -189,7 +180,7 @@ class _CNTabRailState extends State<CNTabRail>
   }
 
   Map<String, Object?> _style() => <String, Object?>{
-    'tint': resolveColorToArgb(_tint, context),
+    'tint': resolveColorToArgb(widget.tint, context),
     'isDark': ThemeHelper.isDark(context),
     'style': widget.style.name,
   };
@@ -316,15 +307,13 @@ class _CNTabRailState extends State<CNTabRail>
 
   @override
   Widget build(BuildContext context) {
+    requireApplePlatform('CNTabRail');
     final rail = widget.style == CNTabRailStyle.rail;
     final width = rail ? CNTabRail.railWidth : CNTabRail.sidebarWidth;
     final height = rail ? CNTabRail.railHeight(widget.items.length) : null;
 
-    if (_useMacSidebar) {
-      return SizedBox(width: width, height: height, child: _macSidebar(rail));
-    }
     if (!_useNative) {
-      return SizedBox(width: width, height: height, child: _fallback(rail));
+      return SizedBox(width: width, height: height, child: _macSidebar(rail));
     }
     final params = _creationParams;
     if (params == null) return SizedBox(width: width, height: height);
@@ -384,168 +373,6 @@ class _CNTabRailState extends State<CNTabRail>
       onSelected: widget.onTap,
       tint: widget.tint,
       iconsOnly: rail,
-    );
-  }
-
-  Widget _fallback(bool rail) {
-    final tint = _tint ?? CupertinoColors.activeBlue;
-    final label = CupertinoColors.label.resolveFrom(context);
-    final panel = CupertinoColors.secondarySystemBackground.resolveFrom(
-      context,
-    );
-
-    Widget icon(CNTabBarItem item, bool selected, Color color) {
-      final asset = selected
-          ? (item.activeImageAsset ??
-                (item.activeCustomIcon == null ? item.imageAsset : null))
-          : item.imageAsset;
-      if (asset != null) {
-        return CNIcon(imageAsset: asset, size: 22, color: color);
-      }
-      final custom = selected
-          ? (item.activeCustomIcon ?? item.customIcon)
-          : item.customIcon;
-      if (custom != null) return Icon(custom, size: 22, color: color);
-      final symbol = selected ? (item.activeIcon ?? item.icon) : item.icon;
-      if (symbol == null) return Icon(CupertinoIcons.circle, color: color);
-      return CNIcon(
-        symbol: CNSymbol(symbol.name, size: 20, color: color),
-        size: 22,
-      );
-    }
-
-    final children = <Widget>[
-      for (var i = 0; i < widget.items.length; i++)
-        Semantics(
-          selected: i == widget.currentIndex,
-          button: true,
-          label: widget.items[i].label,
-          value: widget.items[i].badge == CNTabBarItem.dotBadge
-              ? null
-              : widget.items[i].badge,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => widget.onTap(i),
-            child: _FallbackItem(
-              rail: rail,
-              selected: i == widget.currentIndex,
-              tint: tint,
-              label: widget.items[i].label ?? '',
-              badge: widget.items[i].badge,
-              icon: icon(
-                widget.items[i],
-                i == widget.currentIndex,
-                i == widget.currentIndex ? tint : label,
-              ),
-            ),
-          ),
-        ),
-    ];
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: panel,
-        borderRadius: BorderRadius.circular(rail ? 27 : 28),
-      ),
-      child: Padding(
-        padding: EdgeInsets.all(rail ? 5 : 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: rail ? MainAxisSize.min : MainAxisSize.max,
-          children: rail
-              ? <Widget>[
-                  for (var i = 0; i < children.length; i++) ...<Widget>[
-                    if (i > 0) const SizedBox(height: 4),
-                    children[i],
-                  ],
-                ]
-              : children,
-        ),
-      ),
-    );
-  }
-}
-
-class _FallbackItem extends StatelessWidget {
-  const _FallbackItem({
-    required this.rail,
-    required this.selected,
-    required this.tint,
-    required this.label,
-    required this.badge,
-    required this.icon,
-  });
-
-  final bool rail;
-  final bool selected;
-  final Color tint;
-  final String label;
-  final String? badge;
-  final Widget icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final highlight = selected
-        ? tint.withValues(alpha: rail ? 0.12 : 0.14)
-        : const Color(0x00000000);
-    if (rail) {
-      return Container(
-        height: 44,
-        decoration: BoxDecoration(
-          color: highlight,
-          borderRadius: BorderRadius.circular(22),
-        ),
-        alignment: Alignment.center,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: <Widget>[
-            icon,
-            if (badge == CNTabBarItem.dotBadge)
-              const Positioned(right: -4, top: -2, child: TabBadgeDot())
-            else if (badge != null && badge!.isNotEmpty)
-              Positioned(right: -10, top: -6, child: TabBadge(badge!)),
-          ],
-        ),
-      );
-    }
-    return Container(
-      height: 44,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: highlight,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: <Widget>[
-          SizedBox(width: 26, child: Center(child: icon)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected
-                    ? tint
-                    : CupertinoColors.label.resolveFrom(context),
-              ),
-            ),
-          ),
-          if (badge == CNTabBarItem.dotBadge)
-            const TabBadgeDot()
-          else if (badge != null && badge!.isNotEmpty)
-            Text(
-              badge!,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: CupertinoColors.secondaryLabel.resolveFrom(context),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

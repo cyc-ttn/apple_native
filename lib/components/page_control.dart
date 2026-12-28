@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/gestures.dart';
-import '../utils/version_detector.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import '../utils/platform_guard.dart';
 import '../utils/theme_helper.dart';
 import '../utils/modal_hide_mixin.dart';
 import '../channel/params.dart';
@@ -22,15 +22,14 @@ enum CNPageControlBackgroundStyle {
   minimal,
 }
 
-/// A Cupertino-native page control: a row of dots, one per page, with the
-/// current page highlighted.
+/// The system page control: a row of dots, one per page, with the current
+/// page highlighted.
 ///
-/// On iOS 26+ this embeds a `UIPageControl` through a platform view. macOS
-/// has no native page control, so on macOS, below iOS 26 and on other
-/// platforms it is drawn in Flutter, with the same look and interactions:
-/// a tap beside the current dot moves one page that way, and with
+/// Embeds a `UIPageControl` through a platform view: a tap beside the
+/// current dot moves one page that way, and with
 /// [allowsContinuousInteraction] a drag across the dots scrubs through the
-/// pages.
+/// pages. AppKit has no page control, so this throws [UnsupportedError] on
+/// any platform but iOS.
 ///
 /// ## With a PageView
 ///
@@ -55,7 +54,7 @@ enum CNPageControlBackgroundStyle {
 /// [currentPage], and [onChanged] reports the page the user picks, which
 /// the parent passes back as [currentPage].
 class CNPageControl extends StatefulWidget {
-  /// Creates a Cupertino-native page control.
+  /// Creates a native page control.
   const CNPageControl({
     super.key,
     required this.numberOfPages,
@@ -87,16 +86,17 @@ class CNPageControl extends StatefulWidget {
   /// PageView" above.
   final PageController? controller;
 
-  /// Colour of the dots of the other pages. Defaults to
-  /// [CupertinoColors.tertiaryLabel].
+  /// Colour of the dots of the other pages. Defaults to the system's
+  /// tertiary label colour.
   ///
   /// UIPageControl's own colours are white dots, made to sit over a photo or
   /// a dark background, which vanish on a light one. The defaults here
-  /// follow the theme instead: the same as UIKit's in dark mode, dark dots
-  /// in light mode.
+  /// follow the brightness instead: the same as UIKit's in dark mode, dark
+  /// dots in light mode.
   final Color? pageIndicatorColor;
 
-  /// Colour of the current page's dot. Defaults to [CupertinoColors.label].
+  /// Colour of the current page's dot. Defaults to the system's label
+  /// colour.
   final Color? currentPageIndicatorColor;
 
   /// Background behind the dots. Defaults to
@@ -126,8 +126,7 @@ class CNPageControl extends StatefulWidget {
   /// Prevents the iOS hybrid-composition z-order bleed (Issue #53) where the
   /// host-page PlatformView's pixels leak through a sheet that also contains
   /// a PlatformView (CN-widget). Requires `CNTabBarRouteObserver()` to be
-  /// registered in the app's `navigatorObservers`. No effect on non-iOS or
-  /// iOS < 26 (Flutter path).
+  /// registered in the app's `navigatorObservers`.
   final bool autoHideOnModal;
 
   /// What VoiceOver reads for the control, before "page 2 of 5", e.g.
@@ -171,17 +170,16 @@ class _CNPageControlState extends State<CNPageControl>
   /// not step back through them.
   int? _animatingTo;
 
+  // The defaults are UIKit's tertiaryLabel and label for each brightness.
   Color get _pageTint =>
-      widget.pageIndicatorColor ?? CupertinoColors.tertiaryLabel;
+      widget.pageIndicatorColor ??
+      (_isDark ? const Color(0x4CEBEBF5) : const Color(0x4C3C3C43));
   Color get _currentPageTint =>
-      widget.currentPageIndicatorColor ?? CupertinoColors.label;
+      widget.currentPageIndicatorColor ??
+      (_isDark ? const Color(0xFFFFFFFF) : const Color(0xFF000000));
 
   /// The page shown when following a controller.
   int _controllerPage = 0;
-
-  bool get _usesNative =>
-      defaultTargetPlatform == TargetPlatform.iOS &&
-      PlatformVersion.shouldUseNativeGlass;
 
   int get _shownPage {
     final page = widget.controller != null
@@ -246,7 +244,7 @@ class _CNPageControlState extends State<CNPageControl>
     _syncPropsToNativeIfNeeded();
   }
 
-  /// A page picked on the dots, natively or in the Flutter control.
+  /// A page picked on the dots.
   void _onUserPicked(int page, {required bool continuous}) {
     final controller = widget.controller;
     if (controller != null) {
@@ -277,21 +275,7 @@ class _CNPageControlState extends State<CNPageControl>
 
   @override
   Widget build(BuildContext context) {
-    if (!_usesNative) {
-      return _CNFlutterPageControl(
-        numberOfPages: widget.numberOfPages,
-        currentPage: _shownPage,
-        pageIndicatorColor: _pageTint,
-        currentPageIndicatorColor: _currentPageTint,
-        backgroundStyle: widget.backgroundStyle,
-        hidesForSinglePage: widget.hidesForSinglePage,
-        allowsContinuousInteraction: widget.allowsContinuousInteraction,
-        enabled: widget.enabled,
-        height: widget.height,
-        semanticLabel: widget.semanticLabel,
-        onPicked: _onUserPicked,
-      );
-    }
+    requireApplePlatform('CNPageControl', macOS: false);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -501,270 +485,8 @@ class _CNPageControlState extends State<CNPageControl>
 
 // Sizes as UIPageControl lays its dots out on iOS 26 and 27.
 
-/// Diameter of a dot.
-const double _kDotSize = 8;
-
 /// Distance between the centres of two dots.
 const double _kDotPitch = 17.7;
 
 /// Padding between the outer dots' slots and the ends of their background.
 const double _kBackgroundPadding = 10;
-
-/// Height of the background behind the dots.
-const double _kBackgroundHeight = 26;
-
-/// Most dots shown at once; with more pages, a window of them scrolls.
-const int _kMaxVisibleDots = 10;
-
-/// Fill of the background: quaternarySystemFill in light mode, a little
-/// lighter than it in dark mode, matching UIPageControl's.
-const CupertinoDynamicColor _kBackgroundColor =
-    CupertinoDynamicColor.withBrightness(
-      color: Color(0x14747480),
-      darkColor: Color(0x42767680),
-    );
-
-/// The page control drawn in Flutter, on macOS and below iOS 26: dots in a
-/// row, the current one highlighted, on an optional capsule background.
-class _CNFlutterPageControl extends StatefulWidget {
-  const _CNFlutterPageControl({
-    required this.numberOfPages,
-    required this.currentPage,
-    required this.pageIndicatorColor,
-    required this.currentPageIndicatorColor,
-    required this.backgroundStyle,
-    required this.hidesForSinglePage,
-    required this.allowsContinuousInteraction,
-    required this.enabled,
-    required this.height,
-    required this.semanticLabel,
-    required this.onPicked,
-  });
-
-  final int numberOfPages;
-  final int currentPage;
-  final Color pageIndicatorColor;
-  final Color currentPageIndicatorColor;
-  final CNPageControlBackgroundStyle backgroundStyle;
-  final bool hidesForSinglePage;
-  final bool allowsContinuousInteraction;
-  final bool enabled;
-  final double height;
-  final String? semanticLabel;
-  final void Function(int page, {required bool continuous}) onPicked;
-
-  @override
-  State<_CNFlutterPageControl> createState() => _CNFlutterPageControlState();
-}
-
-class _CNFlutterPageControlState extends State<_CNFlutterPageControl> {
-  /// Whether a finger is on the control, which shows the automatic
-  /// background.
-  bool _touching = false;
-
-  /// The first dot drawn, when there are more pages than fit.
-  int _firstVisible = 0;
-
-  /// Layout of the dots from the last build, for hit testing.
-  double _dotsLeft = 0;
-  int _visibleCount = 0;
-
-  int get _last => math.max(0, widget.numberOfPages - 1);
-
-  bool get _rtl => Directionality.of(context) == TextDirection.rtl;
-
-  /// The position of [page] from the left; dots run right to left in a
-  /// right-to-left layout, as UIPageControl's do. It maps both ways.
-  int _logical(int page) => _rtl ? _last - page : page;
-
-  void _pick(int page, {required bool continuous}) {
-    if (!widget.enabled) return;
-    final clamped = page.clamp(0, _last);
-    if (clamped == widget.currentPage) return;
-    widget.onPicked(clamped, continuous: continuous);
-  }
-
-  /// A tap beside the current dot moves one page towards it, as UIKit does.
-  void _onTapUp(TapUpDetails details) {
-    final current = _logical(widget.currentPage);
-    final currentX =
-        _dotsLeft + (current - _firstVisible) * _kDotPitch + _kDotPitch / 2;
-    final step = details.localPosition.dx < currentX ? -1 : 1;
-    _pick(_logical(current + step), continuous: false);
-  }
-
-  /// A drag picks the dot under the finger.
-  void _onDrag(Offset local) {
-    final int slot = ((local.dx - _dotsLeft) / _kDotPitch)
-        .floor()
-        .clamp(0, math.max(0, _visibleCount - 1))
-        .toInt();
-    _pick(_logical(_firstVisible + slot), continuous: true);
-  }
-
-  void _setTouching(bool touching) {
-    if (_touching != touching) setState(() => _touching = touching);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final n = widget.numberOfPages;
-    if (n == 0 || (n == 1 && widget.hidesForSinglePage)) {
-      return SizedBox(height: widget.height);
-    }
-
-    final current = CupertinoDynamicColor.resolve(
-      widget.currentPageIndicatorColor,
-      context,
-    );
-    final other = CupertinoDynamicColor.resolve(
-      widget.pageIndicatorColor,
-      context,
-    );
-    final background = CupertinoDynamicColor.resolve(
-      _kBackgroundColor,
-      context,
-    );
-    final showBackground = switch (widget.backgroundStyle) {
-      CNPageControlBackgroundStyle.prominent => true,
-      CNPageControlBackgroundStyle.minimal => false,
-      CNPageControlBackgroundStyle.automatic => _touching,
-    };
-
-    return Semantics(
-      container: true,
-      label: widget.semanticLabel,
-      value: 'Page ${widget.currentPage + 1} of $n',
-      enabled: widget.enabled,
-      increasedValue: widget.enabled && widget.currentPage < _last
-          ? 'Page ${widget.currentPage + 2} of $n'
-          : null,
-      decreasedValue: widget.enabled && widget.currentPage > 0
-          ? 'Page ${widget.currentPage} of $n'
-          : null,
-      onIncrease: widget.enabled && widget.currentPage < _last
-          ? () => _pick(widget.currentPage + 1, continuous: false)
-          : null,
-      onDecrease: widget.enabled && widget.currentPage > 0
-          ? () => _pick(widget.currentPage - 1, continuous: false)
-          : null,
-      child: ExcludeSemantics(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            // As many dots as fit; with more pages, a window of them that
-            // follows the current page, its end dots drawn smaller to show
-            // there are more.
-            final available = constraints.hasBoundedWidth
-                ? constraints.maxWidth - 2 * _kBackgroundPadding
-                : n * _kDotPitch;
-            final fit = math.max(1, (available / _kDotPitch).floor());
-            _visibleCount = math.min(n, math.min(fit, _kMaxVisibleDots));
-            // The window moves only when the current dot gets within two
-            // of its ends, so the current dot is never a shrunk one.
-            final currentSlot = _logical(widget.currentPage);
-            final margin = math.min(2, (_visibleCount - 1) ~/ 2);
-            if (currentSlot < _firstVisible + margin) {
-              _firstVisible = currentSlot - margin;
-            } else if (currentSlot >
-                _firstVisible + _visibleCount - 1 - margin) {
-              _firstVisible = currentSlot - (_visibleCount - 1 - margin);
-            }
-            _firstVisible = _firstVisible.clamp(0, n - _visibleCount);
-
-            final dotsWidth = _visibleCount * _kDotPitch;
-            final boxWidth = constraints.hasBoundedWidth
-                ? constraints.maxWidth
-                : dotsWidth + 2 * _kBackgroundPadding;
-            _dotsLeft = (boxWidth - dotsWidth) / 2;
-
-            Widget dot(int slot) {
-              final index = _logical(_firstVisible + slot);
-              // The two dots at an end beyond which there are more pages
-              // shrink, the outer one more.
-              final moreBefore = _firstVisible > 0;
-              final moreAfter = _firstVisible + _visibleCount < n;
-              final fromEnd = math.min(
-                moreBefore ? slot : 99,
-                moreAfter ? _visibleCount - 1 - slot : 99,
-              );
-              final size = switch (fromEnd) {
-                0 => _kDotSize * 0.5,
-                1 => _kDotSize * 0.75,
-                _ => _kDotSize,
-              };
-              return SizedBox(
-                width: _kDotPitch,
-                child: Center(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    width: size,
-                    height: size,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: index == widget.currentPage ? current : other,
-                    ),
-                  ),
-                ),
-              );
-            }
-
-            // No gestures at all while disabled, so a surrounding scroll
-            // view gets the drags.
-            final scrubs = widget.enabled && widget.allowsContinuousInteraction;
-            return GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapDown: widget.enabled ? (_) => _setTouching(true) : null,
-              onTapUp: widget.enabled
-                  ? (d) {
-                      _setTouching(false);
-                      _onTapUp(d);
-                    }
-                  : null,
-              onTapCancel: widget.enabled ? () => _setTouching(false) : null,
-              onHorizontalDragStart: scrubs
-                  ? (d) {
-                      _setTouching(true);
-                      _onDrag(d.localPosition);
-                    }
-                  : null,
-              onHorizontalDragUpdate: scrubs
-                  ? (d) => _onDrag(d.localPosition)
-                  : null,
-              onHorizontalDragEnd: scrubs ? (_) => _setTouching(false) : null,
-              onHorizontalDragCancel: scrubs ? () => _setTouching(false) : null,
-              child: SizedBox(
-                width: boxWidth,
-                height: widget.height,
-                child: Center(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    height: _kBackgroundHeight,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: _kBackgroundPadding,
-                    ),
-                    decoration: BoxDecoration(
-                      // Fades rather than pops in and out.
-                      color: background.withValues(
-                        alpha: showBackground ? background.a : 0,
-                      ),
-                      borderRadius: BorderRadius.circular(
-                        _kBackgroundHeight / 2,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (var slot = 0; slot < _visibleCount; slot++)
-                          dot(slot),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}

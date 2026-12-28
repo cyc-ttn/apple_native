@@ -1,6 +1,6 @@
 import 'dart:io' show Platform;
 
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
 import 'package:flutter/cupertino.dart' show CupertinoApp;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -257,7 +257,7 @@ void main() {
         expect(find.byType(UiKitView), findsNWidgets(2));
         await tearDownView(tester);
       },
-      skip: skip || !PlatformVersion.shouldUseNativeGlass,
+      skip: skip,
     );
   });
 }

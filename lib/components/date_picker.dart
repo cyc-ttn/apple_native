@@ -1,10 +1,9 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart' show MaterialLocalizations, TimeOfDay;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import '../channel/params.dart';
-import '../utils/version_detector.dart';
+import '../utils/platform_guard.dart';
 import '../utils/theme_helper.dart';
 import '../utils/modal_hide_mixin.dart';
 
@@ -22,12 +21,11 @@ enum CNDatePickerMode {
 
   /// A month and a year, with no day.
   ///
-  /// `UIDatePicker` supports this mode (iOS 17.4+) only as wheels, so a picker
-  /// in this mode is always shown as [CNDatePickerStyle.wheels], whatever its
+  /// `UIDatePicker` supports this mode only as wheels, so a picker in this
+  /// mode is always shown as [CNDatePickerStyle.wheels], whatever its
   /// [CNDatePicker.style]. On macOS it shows the month and year fields of
-  /// `NSDatePicker`, and the Flutter fallback uses
-  /// [CupertinoDatePickerMode.monthYear]. [CNDatePicker.onChanged] gets the
-  /// first day of the chosen month at midnight.
+  /// `NSDatePicker`. [CNDatePicker.onChanged] gets the first day of the
+  /// chosen month at midnight.
   yearAndMonth,
 }
 
@@ -45,27 +43,22 @@ enum CNDatePickerStyle {
   automatic,
 
   /// A pill showing the value, which opens the picker in a popover when
-  /// tapped. Below iOS 26 the pill opens a [CupertinoDatePicker] in a popup.
+  /// tapped.
   compact,
 
   /// A calendar shown in place, with a time row below it in
   /// [CNDatePickerMode.dateAndTime]. It fills the width it is given, and its
-  /// height follows that width (354 points at 362 wide on iOS 27). Below
-  /// iOS 26 this is a [CupertinoDatePicker], as Flutter has no Cupertino
-  /// calendar.
+  /// height follows that width (354 points at 362 wide on iOS 27).
   inline,
 
   /// Spinning wheels, 216 points tall.
   wheels,
 }
 
-/// A Cupertino-native date and time picker rendered by the host platform.
+/// The system date and time picker, rendered by the host platform.
 ///
-/// On iOS 26+ this embeds a `UIDatePicker`, and on every macOS an
-/// `NSDatePicker`, through a platform view. Below iOS 26 and on other
-/// platforms it falls back to [CupertinoDatePicker]: as wheels for
-/// [CNDatePickerStyle.wheels] and [CNDatePickerStyle.inline], and for
-/// [CNDatePickerStyle.compact] as a pill that opens one in a popup.
+/// Embeds a `UIDatePicker` on iOS and an `NSDatePicker` on macOS through a
+/// platform view. Throws [UnsupportedError] on any other platform.
 ///
 /// ## Time zones
 ///
@@ -86,7 +79,7 @@ enum CNDatePickerStyle {
 /// go in a [Row] or a [Column] without a fixed size. A compact picker in a box wider than its
 /// pill, such as a [ListView] row, sits at the start of it.
 class CNDatePicker extends StatefulWidget {
-  /// Creates a Cupertino-native date picker.
+  /// Creates a native date picker.
   const CNDatePicker({
     super.key,
     required this.value,
@@ -134,7 +127,7 @@ class CNDatePicker extends StatefulWidget {
   /// The earliest value the user can pick, or null for no limit.
   ///
   /// In [CNDatePickerMode.time], use a limit on the same day as [value], as
-  /// `UIDatePicker` and [CupertinoDatePicker] do.
+  /// `UIDatePicker` does.
   final DateTime? minimumDate;
 
   /// The latest value the user can pick, or null for no limit.
@@ -147,7 +140,7 @@ class CNDatePicker extends StatefulWidget {
   final int minuteInterval;
 
   /// Accent color of the picker: the selected day, the open pill and the
-  /// calendar's arrows. Defaults to the theme's primary color.
+  /// calendar's arrows. Null keeps the system accent color.
   ///
   /// `NSDatePicker` has no accent of its own; on macOS it follows the
   /// system accent color.
@@ -161,7 +154,6 @@ class CNDatePicker extends StatefulWidget {
   ///
   /// Null (the default) follows the device, as a native picker does. Pass
   /// `Localizations.localeOf(context)` to follow the app's locale instead.
-  /// The Flutter fallback always follows the app's [Localizations].
   final Locale? locale;
 
   /// What VoiceOver reads for the picker.
@@ -175,16 +167,12 @@ class CNDatePicker extends StatefulWidget {
   /// iOS hybrid-composition z-order bleed (Issue #53) where the host-page
   /// PlatformView's pixels leak through a sheet that also contains a
   /// PlatformView (CN-widget). Requires `CNTabBarRouteObserver()` to be
-  /// registered in the app's `navigatorObservers`. No effect on non-iOS or
-  /// iOS < 26 (Flutter fallback path).
+  /// registered in the app's `navigatorObservers`. No effect on macOS.
   final bool autoHideOnModal;
 
   @override
   State<CNDatePicker> createState() => _CNDatePickerState();
 }
-
-/// The part of a value a fallback pill shows and edits.
-enum _PillPart { date, time }
 
 class _CNDatePickerState extends State<CNDatePicker>
     with ModalHideMixin<CNDatePicker> {
@@ -212,20 +200,7 @@ class _CNDatePickerState extends State<CNDatePicker>
   /// The size the native view reported for itself, or null before it has.
   Size? _nativeSize;
 
-  /// Bumped to rebuild the fallback [CupertinoDatePicker], which reads its
-  /// initial value only once, when [CNDatePicker.value] changes from outside.
-  int _fallbackGeneration = 0;
-
-  /// The value the fallback picker shows, to tell outside changes from the
-  /// ones it reported itself.
-  DateTime? _fallbackShown;
-
-  /// The fallback pill whose popup is open, drawn in the tint like the
-  /// native pill.
-  _PillPart? _openPill;
-
-  Color? get _effectiveTint =>
-      widget.tint ?? ThemeHelper.getPrimaryColor(context);
+  Color? get _effectiveTint => widget.tint;
 
   bool get _utc => widget.value.isUtc;
 
@@ -250,7 +225,6 @@ class _CNDatePickerState extends State<CNDatePicker>
       _channel?.setMethodCallHandler(null);
       _channel = null;
     }
-    _syncFallbackIfNeeded(oldWidget);
     _syncPropsToNativeIfNeeded();
   }
 
@@ -282,23 +256,7 @@ class _CNDatePickerState extends State<CNDatePicker>
       'minimumDate must not be after maximumDate',
     );
 
-    // Check if we should use native platform view
-    final isIOSOrMacOS =
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-    final shouldUseNative =
-        isIOSOrMacOS && PlatformVersion.shouldUseNativeControls;
-
-    // Fallback to Flutter widgets for non-Apple platforms and iOS < 26. Unlike
-    // the switch and slider, the fallback stays Cupertino on every platform:
-    // there is no Material date picker that can be shown in place.
-    if (!shouldUseNative) {
-      return _labelled(
-        _effectiveStyle == CNDatePickerStyle.compact
-            ? _buildFallbackPills(context)
-            : _buildFallbackWheels(context),
-      );
-    }
+    requireApplePlatform('CNDatePicker');
 
     const viewType = 'CupertinoNativeDatePicker';
     final style = _effectiveStyle;
@@ -498,7 +456,7 @@ class _CNDatePickerState extends State<CNDatePicker>
     final channel = _channel;
     if (channel == null) return;
 
-    // Resolve theme-dependent values before awaiting.
+    // Resolve context-dependent values before awaiting.
     final int? tint = resolveColorToArgb(_effectiveTint, context);
     final valueMs = widget.value.millisecondsSinceEpoch;
     final minimumMs = widget.minimumDate?.millisecondsSinceEpoch;
@@ -627,10 +585,6 @@ class _CNDatePickerState extends State<CNDatePicker>
 
   /// Joins what the user [picked] in [mode] with the parts of the current
   /// value the mode does not show, and keeps the result inside the limits.
-  ///
-  /// This is what makes the native picker and the fallback report the same
-  /// values: `UIDatePicker` keeps the time in date mode, while
-  /// [CupertinoDatePicker] reports midnight.
   DateTime _merge(DateTime picked, CNDatePickerMode mode) {
     final p = _zoned(picked);
     final c = _zoned(widget.value);
@@ -664,270 +618,5 @@ class _CNDatePickerState extends State<CNDatePicker>
     if (min != null && d.isBefore(min)) return _zoned(min);
     if (max != null && d.isAfter(max)) return _zoned(max);
     return d;
-  }
-
-  // MARK: - Fallback
-
-  /// [d]'s wall-clock fields in the picker's zone, as a local [DateTime]:
-  /// the form [CupertinoDatePicker] works in.
-  DateTime _toFields(DateTime d) {
-    final z = _zoned(d);
-    return DateTime(
-      z.year,
-      z.month,
-      z.day,
-      z.hour,
-      z.minute,
-      z.second,
-      z.millisecond,
-      z.microsecond,
-    );
-  }
-
-  /// The inverse of [_toFields].
-  DateTime _fromFields(DateTime f) => _make(
-    f.year,
-    f.month,
-    f.day,
-    f.hour,
-    f.minute,
-    f.second,
-    f.millisecond,
-    f.microsecond,
-  );
-
-  void _syncFallbackIfNeeded(CNDatePicker oldWidget) {
-    final shown = _fallbackShown;
-    final valueMoved =
-        shown != null &&
-        (shown.millisecondsSinceEpoch != widget.value.millisecondsSinceEpoch ||
-            shown.isUtc != widget.value.isUtc);
-    if (valueMoved ||
-        oldWidget.minimumDate != widget.minimumDate ||
-        oldWidget.maximumDate != widget.maximumDate ||
-        oldWidget.minuteInterval != widget.minuteInterval) {
-      _fallbackGeneration++;
-    }
-  }
-
-  void _onFallbackChanged(DateTime pickedFields, CNDatePickerMode mode) {
-    final value = _merge(_fromFields(pickedFields), mode);
-    _fallbackShown = value;
-    widget.onChanged(value);
-  }
-
-  /// The value a [CupertinoDatePicker] can start at: inside the limits and
-  /// on the minute step, both of which it asserts.
-  DateTime _fallbackInitial() {
-    var initial = _toFields(_clamp(widget.value));
-    final step = widget.minuteInterval;
-    final off = initial.minute % step;
-    if (off != 0) {
-      initial = initial.subtract(Duration(minutes: off));
-      final min = widget.minimumDate;
-      if (min != null && initial.isBefore(_toFields(min))) {
-        initial = initial.add(Duration(minutes: step));
-      }
-    }
-    return initial;
-  }
-
-  CupertinoDatePicker _cupertinoPicker({
-    required CupertinoDatePickerMode mode,
-    required CNDatePickerMode reportAs,
-  }) {
-    _fallbackShown = widget.value;
-    return CupertinoDatePicker(
-      key: ValueKey<Object>((mode, _fallbackGeneration)),
-      mode: mode,
-      initialDateTime: _fallbackInitial(),
-      minimumDate: widget.minimumDate == null
-          ? null
-          : _toFields(widget.minimumDate!),
-      maximumDate: widget.maximumDate == null
-          ? null
-          : _toFields(widget.maximumDate!),
-      minuteInterval: widget.minuteInterval,
-      use24hFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-      onDateTimeChanged: (d) => _onFallbackChanged(d, reportAs),
-    );
-  }
-
-  CupertinoDatePickerMode get _cupertinoMode => switch (widget.mode) {
-    CNDatePickerMode.date => CupertinoDatePickerMode.date,
-    CNDatePickerMode.time => CupertinoDatePickerMode.time,
-    CNDatePickerMode.dateAndTime => CupertinoDatePickerMode.dateAndTime,
-    CNDatePickerMode.yearAndMonth => CupertinoDatePickerMode.monthYear,
-  };
-
-  /// Wheels, for the wheels and inline styles.
-  Widget _buildFallbackWheels(BuildContext context) {
-    return LimitedBox(
-      maxWidth: 320,
-      child: SizedBox(
-        width: double.infinity,
-        height: 216,
-        child: IgnorePointer(
-          ignoring: !widget.enabled,
-          child: Opacity(
-            opacity: widget.enabled ? 1 : 0.4,
-            child: _cupertinoPicker(
-              mode: _cupertinoMode,
-              reportAs: widget.mode,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// One pill per part, as iOS draws them: a date pill, a time pill, or both.
-  Widget _buildFallbackPills(BuildContext context) {
-    final showDate = widget.mode != CNDatePickerMode.time;
-    final showTime =
-        widget.mode == CNDatePickerMode.time ||
-        widget.mode == CNDatePickerMode.dateAndTime;
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      widthFactor: 1,
-      heightFactor: 1,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (showDate) _pill(context, _PillPart.date),
-          if (showDate && showTime) const SizedBox(width: 6),
-          if (showTime) _pill(context, _PillPart.time),
-        ],
-      ),
-    );
-  }
-
-  Widget _pill(BuildContext context, _PillPart part) {
-    final text = part == _PillPart.date
-        ? _formatDate(context, _zoned(widget.value))
-        : _formatTime(context, _zoned(widget.value));
-    final Color color;
-    if (!widget.enabled) {
-      color = CupertinoColors.tertiaryLabel.resolveFrom(context);
-    } else if (_openPill == part) {
-      color = CupertinoDynamicColor.resolve(
-        _effectiveTint ?? CupertinoColors.systemBlue,
-        context,
-      );
-    } else {
-      color = CupertinoColors.label.resolveFrom(context);
-    }
-    return Semantics(
-      button: true,
-      enabled: widget.enabled,
-      value: text,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.enabled ? () => _openPopup(part) : null,
-        child: Container(
-          height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 11),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: CupertinoColors.tertiarySystemFill.resolveFrom(context),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: ExcludeSemantics(
-            child: Text(
-              text,
-              style: TextStyle(
-                inherit: false,
-                fontFamily: CupertinoTheme.of(
-                  context,
-                ).textTheme.textStyle.fontFamily,
-                fontSize: 17,
-                letterSpacing: -0.4,
-                color: color,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openPopup(_PillPart part) async {
-    setState(() => _openPill = part);
-    await showCupertinoModalPopup<void>(
-      context: context,
-      builder: (popupContext) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: CupertinoPopupSurface(
-            child: Container(
-              height: 216,
-              color: CupertinoColors.systemBackground.resolveFrom(popupContext),
-              child: part == _PillPart.date
-                  ? _cupertinoPicker(
-                      mode: CupertinoDatePickerMode.date,
-                      reportAs: CNDatePickerMode.date,
-                    )
-                  : _cupertinoPicker(
-                      mode: CupertinoDatePickerMode.time,
-                      reportAs: CNDatePickerMode.time,
-                    ),
-            ),
-          ),
-        ),
-      ),
-    );
-    if (mounted) setState(() => _openPill = null);
-  }
-
-  /// "Nov 3, 2026" with Material localizations, else the month written out
-  /// in the order of the Cupertino localizations.
-  String _formatDate(BuildContext context, DateTime d) {
-    final material = Localizations.of<MaterialLocalizations>(
-      context,
-      MaterialLocalizations,
-    );
-    if (material != null) return material.formatShortDate(d);
-    final c = CupertinoLocalizations.of(context);
-    final month = c.datePickerMonth(d.month);
-    final day = c.datePickerDayOfMonth(d.day);
-    final year = c.datePickerYear(d.year);
-    return switch (c.datePickerDateOrder) {
-      DatePickerDateOrder.dmy => '$day $month $year',
-      DatePickerDateOrder.ymd => '$year $month $day',
-      DatePickerDateOrder.ydm => '$year $day $month',
-      DatePickerDateOrder.mdy => '$month $day, $year',
-    };
-  }
-
-  /// "9:41 AM", or "09:41" when the device uses 24-hour time.
-  String _formatTime(BuildContext context, DateTime d) {
-    final use24 = MediaQuery.alwaysUse24HourFormatOf(context);
-    final material = Localizations.of<MaterialLocalizations>(
-      context,
-      MaterialLocalizations,
-    );
-    if (material != null) {
-      return material.formatTimeOfDay(
-        TimeOfDay.fromDateTime(d),
-        alwaysUse24HourFormat: use24,
-      );
-    }
-    final c = CupertinoLocalizations.of(context);
-    final minute = c.datePickerMinute(d.minute);
-    if (use24) return '${d.hour.toString().padLeft(2, '0')}:$minute';
-    final hour = d.hour % 12 == 0 ? 12 : d.hour % 12;
-    final period = d.hour < 12
-        ? c.anteMeridiemAbbreviation
-        : c.postMeridiemAbbreviation;
-    return '${c.datePickerHour(hour)}:$minute $period';
-  }
-
-  /// Names the fallback picker with [CNDatePicker.semanticLabel]; its pills
-  /// and wheels keep their own nodes, which read the value.
-  Widget _labelled(Widget child) {
-    final label = widget.semanticLabel;
-    if (label == null) return child;
-    return Semantics(container: true, label: label, child: child);
   }
 }

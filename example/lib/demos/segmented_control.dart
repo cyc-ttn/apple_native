@@ -1,125 +1,54 @@
-import 'package:flutter/cupertino.dart';
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:apple_native/apple_native.dart';
+import 'package:flutter/widgets.dart';
 
-class SegmentedControlDemoPage extends StatefulWidget {
-  const SegmentedControlDemoPage({super.key});
+import '../demo_page.dart';
 
+/// Demo of [CNSegmentedControl]: a default control with labels and a
+/// coloured one with symbols that takes its natural width.
+class SegmentedControlDemo extends StatefulWidget {
+  /// Creates the demo.
+  const SegmentedControlDemo({super.key});
+
+  /// Creates the demo's state.
   @override
-  State<SegmentedControlDemoPage> createState() =>
-      _SegmentedControlDemoPageState();
+  State<SegmentedControlDemo> createState() => _SegmentedControlDemoState();
 }
 
-class _SegmentedControlDemoPageState extends State<SegmentedControlDemoPage> {
-  int _basicSegmentedControlIndex = 0;
-  int _coloredSegmentedControlIndex = 1;
-  int _shrinkWrappedSegmentedControlIndex = 0;
-  int _iconSegmentedControlIndex = 0;
+/// Holds the selected segment of each control.
+class _SegmentedControlDemoState extends State<SegmentedControlDemo> {
+  /// The selected segment of the default control.
+  int _plain = 0;
 
+  /// The selected segment of the symbol control.
+  int _symbols = 1;
+
+  /// Builds the page.
   @override
   Widget build(BuildContext context) {
-    return CupertinoPageScaffold(
-      navigationBar: const CupertinoNavigationBar(
-        middle: Text('Segmented Control'),
-      ),
-      child: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-          children: [
-            // Wrap rather than Row + Spacer, so the two labels move onto
-            // separate lines instead of overflowing at large text sizes.
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 12,
-              children: [
-                Text('Basic'),
-                Text('Selected: ${_basicSegmentedControlIndex + 1}'),
-              ],
-            ),
-            const SizedBox(height: 12),
-            CNSegmentedControl(
-              labels: const ['One', 'Two', 'Three'],
-              selectedIndex: _basicSegmentedControlIndex,
-              onValueChanged: (i) =>
-                  setState(() => _basicSegmentedControlIndex = i),
-            ),
-
-            const SizedBox(height: 48),
-
-            // Wrap rather than Row + Spacer, so the two labels move onto
-            // separate lines instead of overflowing at large text sizes.
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 12,
-              children: [
-                Text('Colored'),
-                Text('Selected: ${_shrinkWrappedSegmentedControlIndex + 1}'),
-              ],
-            ),
-            const SizedBox(height: 12),
-            CNSegmentedControl(
-              labels: const ['One', 'Two', 'Three'],
-              selectedIndex: _shrinkWrappedSegmentedControlIndex,
-              color: CupertinoColors.systemPink,
-              onValueChanged: (i) =>
-                  setState(() => _shrinkWrappedSegmentedControlIndex = i),
-            ),
-
-            const SizedBox(height: 48),
-
-            // Wrap rather than Row + Spacer, so the two labels move onto
-            // separate lines instead of overflowing at large text sizes.
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 12,
-              children: [
-                Text('Shrink wrap'),
-                Text('Selected: ${_coloredSegmentedControlIndex + 1}'),
-              ],
-            ),
-            const SizedBox(height: 12),
-            CNSegmentedControl(
-              labels: const ['One', 'Two', 'Three'],
-              selectedIndex: _coloredSegmentedControlIndex,
-              onValueChanged: (i) =>
-                  setState(() => _coloredSegmentedControlIndex = i),
-              shrinkWrap: true,
-            ),
-
-            const SizedBox(height: 48),
-
-            // Wrap rather than Row + Spacer, so the two labels move onto
-            // separate lines instead of overflowing at large text sizes.
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 12,
-              children: [
-                Text('Icons'),
-                Text('Selected: ${_iconSegmentedControlIndex + 1}'),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Center(
-              child: CNSegmentedControl(
-                // Shown for the symbols only to VoiceOver.
-                labels: const ['Notes', 'Recycle', 'Walk'],
-                semanticLabel: 'Activity',
-                sfSymbols: const [
-                  CNSymbol('list.clipboard'),
-                  CNSymbol('leaf.arrow.trianglehead.clockwise'),
-                  CNSymbol('figure.walk.diamond'),
-                ],
-                selectedIndex: _iconSegmentedControlIndex,
-                iconColor: CupertinoColors.systemBlue,
-                iconRenderingMode: CNSymbolRenderingMode.hierarchical,
-                shrinkWrap: true,
-                onValueChanged: (i) =>
-                    setState(() => _iconSegmentedControlIndex = i),
-                height: 48,
-              ),
-            ),
-          ],
+    return DemoPage(
+      title: 'CNSegmentedControl',
+      children: [
+        const DemoLabel('Default'),
+        CNSegmentedControl(
+          labels: const ['Day', 'Week', 'Month'],
+          selectedIndex: _plain,
+          onValueChanged: (index) => setState(() => _plain = index),
         ),
-      ),
+        Text('selectedIndex: $_plain'),
+        const DemoLabel('Symbols, coloured, shrink-wrapped'),
+        CNSegmentedControl(
+          labels: const ['List', 'Grid'],
+          sfSymbols: const [
+            CNSymbol('list.bullet'),
+            CNSymbol('square.grid.2x2'),
+          ],
+          color: demoAccent,
+          shrinkWrap: true,
+          selectedIndex: _symbols,
+          onValueChanged: (index) => setState(() => _symbols = index),
+        ),
+        Text('selectedIndex: $_symbols'),
+      ],
     );
   }
 }
