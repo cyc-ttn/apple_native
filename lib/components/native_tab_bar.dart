@@ -155,6 +155,11 @@ class CNTabBarNative {
             'sfSymbol': t.sfSymbol?.name,
             if (t.activeSfSymbol != null)
               'activeSfSymbol': t.activeSfSymbol!.name,
+            if (t.iconBytes != null) 'iconBytes': t.iconBytes,
+            if (t.activeIconBytes != null)
+              'activeIconBytes': t.activeIconBytes,
+            if (t.iconBytes != null || t.activeIconBytes != null)
+              'iconScale': t.iconScale,
             'isSearch': t.isSearchTab,
             if (t.isProminent) 'isProminent': true,
             'badgeCount': t.badgeCount,
@@ -275,7 +280,8 @@ class CNTabBarNative {
   /// Change the symbols of the tab at [index], for an icon that shows the
   /// app's state, such as a menu tab that turns into a chevron while its
   /// menu is open. [activeSfSymbol] null uses [sfSymbol] when selected too.
-  /// iOS only; does nothing on macOS.
+  /// A tab with [CNTab.iconBytes] keeps showing its image. iOS only; does
+  /// nothing on macOS.
   static Future<void> setTabSymbol({
     required int index,
     required CNSymbol sfSymbol,
@@ -371,9 +377,9 @@ class CNTabBarNative {
 
 /// Configuration for a native tab in [CNTabBarNative].
 ///
-/// Each tab can have a title, SF Symbol icon, an optional badge, an optional
-/// [CNNativeList] (which makes it drive minimize-on-scroll), and can be marked
-/// as the search tab.
+/// Each tab can have a title, an SF Symbol or custom image icon, an optional
+/// badge, an optional [CNNativeList] (which makes it drive
+/// minimize-on-scroll), and can be marked as the search tab.
 class CNTab {
   /// The title of the tab (shown below the icon).
   final String title;
@@ -387,6 +393,28 @@ class CNTab {
   /// The native tab bar already draws symbols filled, so `house.fill` looks
   /// the same as `house`; use a different symbol to mark the selected tab.
   final CNSymbol? activeSfSymbol;
+
+  /// A custom tab icon as PNG bytes (unselected state), drawn instead of
+  /// [sfSymbol].
+  ///
+  /// The image is drawn as a template: only its alpha counts, and the bar
+  /// tints it like a symbol (the tint color when selected, the unselected
+  /// tint otherwise), so draw the glyph in one opaque color on a transparent
+  /// background. Its size in points is its pixel size divided by
+  /// [iconScale]; SF Symbol tab icons are about 25 points tall, so a 3x
+  /// image about 75 pixels tall matches them. On macOS the sidebar draws it
+  /// at the size of its symbols.
+  final Uint8List? iconBytes;
+
+  /// A custom tab icon as PNG bytes while the tab is selected. Defaults to
+  /// [iconBytes]; drawn the same way.
+  ///
+  /// Without [iconBytes] the unselected tab shows [sfSymbol].
+  final Uint8List? activeIconBytes;
+
+  /// The pixels per point of [iconBytes] and [activeIconBytes]: the device
+  /// pixel ratio they were drawn for. Defaults to 3.
+  final double iconScale;
 
   /// Whether this tab is the search tab.
   ///
@@ -419,6 +447,9 @@ class CNTab {
     required this.title,
     this.sfSymbol,
     this.activeSfSymbol,
+    this.iconBytes,
+    this.activeIconBytes,
+    this.iconScale = 3,
     this.isSearchTab = false,
     this.isProminent = false,
     this.badgeCount,

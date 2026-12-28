@@ -163,7 +163,7 @@ final class CNNativeTabBarManager: NSObject {
       return MacSidebarRow(
         id: index, title: tab.title.isEmpty ? "Tab \(index + 1)" : tab.title,
         symbol: tab.symbol ?? "circle", activeSymbol: tab.activeSymbol,
-        image: nil, activeImage: nil, badge: badge)
+        image: tab.image, activeImage: tab.activeImage, badge: badge)
     }
     let sections = [MacSidebarSection(id: 0, title: nil, rows: rows)]
     if model.sections.map({ $0.rows.map(\.title) }) != sections.map({ $0.rows.map(\.title) })
@@ -246,6 +246,10 @@ struct MacTabConfig {
     let title: String
     let symbol: String?
     let activeSymbol: String?
+    /// A custom icon Flutter rendered, drawn instead of `symbol`.
+    let image: NSImage?
+    /// The custom icon while the tab is selected; `image` when nil.
+    let activeImage: NSImage?
     let isSearch: Bool
     var badge: Int?
     var items: [MacListItem]?
@@ -265,6 +269,8 @@ struct MacTabConfig {
         title: d["title"] as? String ?? "",
         symbol: d["sfSymbol"] as? String,
         activeSymbol: d["activeSfSymbol"] as? String,
+        image: MacTabConfig.icon(d["iconBytes"]),
+        activeImage: MacTabConfig.icon(d["activeIconBytes"]),
         isSearch: d["isSearch"] as? Bool ?? false,
         badge: d["badgeCount"] as? Int,
         items: items.map { MacListItem.parse($0) })
@@ -274,6 +280,12 @@ struct MacTabConfig {
     isDark = args["isDark"] as? Bool
     nativeSearchFilter = args["nativeSearchFilter"] as? Bool ?? true
     showCloseButton = args["showCloseButton"] as? Bool ?? true
+  }
+
+  /// A tab's custom icon from PNG bytes, as a template the sidebar tints.
+  static func icon(_ bytes: Any?) -> NSImage? {
+    guard let data = bytes as? FlutterStandardTypedData else { return nil }
+    return ImageUtils.customIconImage(data.data, pointSize: 18)
   }
 }
 
