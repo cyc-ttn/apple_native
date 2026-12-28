@@ -311,6 +311,10 @@ struct CNMinTabConfig {
         let title: String
         var symbol: String?
         var activeSymbol: String?
+        /// A custom icon Flutter rendered, drawn instead of `symbol`.
+        let image: UIImage?
+        /// The custom icon while the tab is selected; `image` when nil.
+        let activeImage: UIImage?
         let isSearch: Bool
         let isProminent: Bool
         var badge: Int?
@@ -344,10 +348,13 @@ struct CNMinTabConfig {
         let tabsData = args["tabs"] as? [[String: Any]] ?? []
         tabs = tabsData.map { d in
             let items = (d["nativeList"] as? [String: Any]).flatMap { $0["items"] as? [[String: Any]] }
+            let scale = (d["iconScale"] as? NSNumber).map { CGFloat(truncating: $0) } ?? 3
             return Tab(
                 title: d["title"] as? String ?? "",
                 symbol: d["sfSymbol"] as? String,
                 activeSymbol: d["activeSfSymbol"] as? String,
+                image: CNMinTabConfig.templateImage(d["iconBytes"], scale: scale),
+                activeImage: CNMinTabConfig.templateImage(d["activeIconBytes"], scale: scale),
                 isSearch: d["isSearch"] as? Bool ?? false,
                 isProminent: d["isProminent"] as? Bool ?? false,
                 badge: d["badgeCount"] as? Int,
@@ -374,6 +381,14 @@ struct CNMinTabConfig {
     static func toInterfaceStyle(_ isDark: Bool?) -> UIUserInterfaceStyle {
         guard let isDark else { return .unspecified }
         return isDark ? .dark : .light
+    }
+
+    /// A tab icon from PNG bytes, as a template so the bar tints it like a
+    /// symbol. `scale` is its pixels per point, which sets its size.
+    static func templateImage(_ bytes: Any?, scale: CGFloat) -> UIImage? {
+        guard let data = bytes as? FlutterStandardTypedData else { return nil }
+        return UIImage(data: data.data, scale: scale > 0 ? scale : 3)?
+            .withRenderingMode(.alwaysTemplate)
     }
 
     static func parseItems(_ data: [[String: Any]]) -> [ListItem] {
@@ -473,30 +488,30 @@ struct CNMinimizingTabView: View {
             ForEach(store.tabs.indices, id: \.self) { index in
                 let tab = store.tabs[index]
                 let badgeText: Text? = (tab.badge ?? 0) > 0 ? Text("\(tab.badge!)") : nil
-                let symbol = store.selection == index ? tab.activeSymbol ?? tab.symbol : tab.symbol
-                Tab(tab.title.isEmpty ? (tab.isSearch ? "Search" : "Tab \(index + 1)") : tab.title,
-                    systemImage: symbol ?? (tab.isSearch ? "magnifyingglass" : "circle"),
-                    value: index,
-                    role: role(of: tab)) {
-                    Group {
-                    if tab.isSearch, (tab.listItems ?? []).isEmpty, let flutterVC {
-                        // Root mode, no native results: the app draws its own
-                        // search screen, and the bar's field reports the text.
-                        // No native field: the app draws its own, where it
-                        // wants it.
-                        CNFlutterContainer(flutterVC: flutterVC)
-                            .ignoresSafeArea()
-                    } else if tab.isSearch {
-                        searchContent(items: tab.listItems ?? [],
-                                      title: tab.title.isEmpty ? "Search" : tab.title,
-                                      tabIndex: index)
-                    } else {
-                        regularContent(tab: tab, index: index)
+                let selected = store.selection == index
+                let symbol = selected ? tab.activeSymbol ?? tab.symbol : tab.symbol
+                let image = selected ? tab.activeImage ?? tab.image : tab.image
+                let title = tab.title.isEmpty ? (tab.isSearch ? "Search" : "Tab \(index + 1)") : tab.title
+                if let image {
+                    Tab(value: index, role: role(of: tab)) {
+                        tabContent(tab: tab, index: index)
+                    } label: {
+                        Label {
+                            Text(title)
+                        } icon: {
+                            Image(uiImage: image)
+                        }
                     }
+                    .badge(badgeText)
+                } else {
+                    Tab(title,
+                        systemImage: symbol ?? (tab.isSearch ? "magnifyingglass" : "circle"),
+                        value: index,
+                        role: role(of: tab)) {
+                        tabContent(tab: tab, index: index)
                     }
-                    .toolbarVisibility(store.isTabBarHidden ? .hidden : .automatic, for: .tabBar)
+                    .badge(badgeText)
                 }
-                .badge(badgeText)
             }
         }
         .modifier(CNTabSidebarModifier(enabled: store.sidebar))
@@ -508,6 +523,30 @@ struct CNMinimizingTabView: View {
         .onChange(of: store.query) { _, newValue in
             onEvent("onSearchChanged", ["query": newValue])
         }
+    }
+
+    /// A tab's page: the search page for the search tab (or the Flutter
+    /// content, in root mode with no native results), otherwise its native
+    /// list or the Flutter content.
+    @ViewBuilder
+    private func tabContent(tab: CNMinTabConfig.Tab, index: Int) -> some View {
+        Group {
+            if tab.isSearch, (tab.listItems ?? []).isEmpty, let flutterVC {
+                // Root mode, no native results: the app draws its own
+                // search screen, and the bar's field reports the text.
+                // No native field: the app draws its own, where it
+                // wants it.
+                CNFlutterContainer(flutterVC: flutterVC)
+                    .ignoresSafeArea()
+            } else if tab.isSearch {
+                searchContent(items: tab.listItems ?? [],
+                              title: tab.title.isEmpty ? "Search" : tab.title,
+                              tabIndex: index)
+            } else {
+                regularContent(tab: tab, index: index)
+            }
+        }
+        .toolbarVisibility(store.isTabBarHidden ? .hidden : .automatic, for: .tabBar)
     }
 
     @ViewBuilder

@@ -86,6 +86,42 @@ void main() {
     skip: !(Platform.isMacOS || Platform.isIOS),
   );
 
+  test(
+    'icon bytes are sent with their scale; symbol-only tabs carry no keys',
+    () async {
+      final icon = Uint8List.fromList([1, 2, 3]);
+      final active = Uint8List.fromList([4, 5]);
+      await CNTabBarNative.enable(
+        tabs: [
+          ...tabs,
+          CNTab(title: 'Custom', iconBytes: icon),
+          CNTab(
+            title: 'Both',
+            sfSymbol: const CNSymbol('star'),
+            iconBytes: icon,
+            activeIconBytes: active,
+            iconScale: 2,
+          ),
+        ],
+      );
+      final sent = (enables.single['tabs'] as List).cast<Map>();
+      final home = sent[0];
+      expect(home.containsKey('iconBytes'), isFalse);
+      expect(home.containsKey('activeIconBytes'), isFalse);
+      expect(home.containsKey('iconScale'), isFalse);
+      final custom = sent[2];
+      expect(custom['iconBytes'], icon);
+      expect(custom.containsKey('activeIconBytes'), isFalse);
+      expect(custom['iconScale'], 3.0);
+      final both = sent[3];
+      expect(both['sfSymbol'], 'star');
+      expect(both['iconBytes'], icon);
+      expect(both['activeIconBytes'], active);
+      expect(both['iconScale'], 2.0);
+    },
+    skip: !(Platform.isMacOS || Platform.isIOS),
+  );
+
   group('macOS', () {
     setUp(() {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
