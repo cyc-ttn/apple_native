@@ -61,6 +61,9 @@ public class CupertinoNativePlugin: NSObject, FlutterPlugin {
     let searchBarFactory = CupertinoSearchBarViewFactory(messenger: registrar.messenger)
     registrar.register(searchBarFactory, withId: "CNSearchBar")
 
+    let textViewFactory = CNTextViewFactory(messenger: registrar.messenger)
+    registrar.register(textViewFactory, withId: "CupertinoNativeTextView")
+
     let progressFactory = CupertinoProgressIndicatorViewFactory(messenger: registrar.messenger)
     registrar.register(progressFactory, withId: "CupertinoNativeProgressIndicator")
 
