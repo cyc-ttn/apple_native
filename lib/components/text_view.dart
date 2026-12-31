@@ -157,7 +157,9 @@ class CNTextView extends StatefulWidget {
   /// without bound.
   final int? maxLines;
 
-  /// The size of the text, in points, in the system font.
+  /// The size of the text, in points, in the system font, before the
+  /// user's text size: drawn scaled by `MediaQuery.textScalerOf`, as
+  /// Flutter's own text is, so the field matches the text around it.
   final double fontSize;
 
   /// The colour of the text; null keeps the system's label colour.
@@ -289,7 +291,7 @@ class _CNTextViewState extends State<CNTextView> {
   /// The field's look and behaviour, as the native field takes it both at
   /// creation and in `setConfig`.
   Map<String, Object?> _config() => <String, Object?>{
-    'fontSize': widget.fontSize,
+    'fontSize': _fontSize,
     'minLines': widget.minLines,
     'maxLines': widget.maxLines,
     'textColor': resolveColorToArgb(widget.textColor, context),
@@ -318,7 +320,12 @@ class _CNTextViewState extends State<CNTextView> {
   /// The height of one line: the native field's, or an estimate from the
   /// font size before its first report.
   double get _effectiveLineHeight =>
-      _lineHeight ?? widget.fontSize * _estimatedLineHeightFactor;
+      _lineHeight ?? _fontSize * _estimatedLineHeightFactor;
+
+  /// [CNTextView.fontSize] at the user's text size, as Flutter's text
+  /// draws it; the native font alone wouldn't follow it.
+  double get _fontSize =>
+      MediaQuery.textScalerOf(context).scale(widget.fontSize);
 
   /// The field's height: its text's, held between [CNTextView.minLines]
   /// and [CNTextView.maxLines] lines plus the padding.
