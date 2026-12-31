@@ -3,12 +3,21 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// A `UITextView` that takes images pasted as well as text: from the edit
-/// menu's Paste, from a paste suggested by the keyboard, and as image
-/// attachments typed in (when it takes attributed text). Each image reaches
-/// [onImages] with the path it came by, the text staying plain.
+/// menu's Paste and from the keyboard's paste suggestion. An image never
+/// lands in the text; it is handed to [onPasting] and [onImages] instead.
 final class CNPastingTextView: UITextView {
-  /// Called with the images pasted and the path they came by.
+  /// Called with how many images a paste brings, the moment it happens.
+  var onPasting: ((Int) -> Void)?
+
+  /// Called with the images a paste brought and the path they came by.
   var onImages: (([UIImage], String) -> Void)?
+
+  /// Called after each layout pass, so the owner can follow width changes.
+  var onLayout: (() -> Void)?
+
+  /// Called when the view joins or leaves a window, so a focus asked for
+  /// before it had one can be given.
+  var onWindow: (() -> Void)?
 
   /// Offers Paste while the pasteboard holds images, as it does for text.
   /// `hasImages` asks iOS only whether there are some, so no prompt shows.
@@ -20,17 +29,19 @@ final class CNPastingTextView: UITextView {
   }
 
   /// Takes the pasteboard's images on a paste the user asked for, else
-  /// pastes as a text view does.
+  /// pastes as a text view does. Reading `images` inside the user's paste
+  /// is what lets iOS skip the "Allow Paste?" prompt.
   override func paste(_ sender: Any?) {
     let board = UIPasteboard.general
     if board.hasImages, let images = board.images, !images.isEmpty {
+      onPasting?(images.count)
       onImages?(images, "paste:")
       return
     }
     super.paste(sender)
   }
 
-  /// Takes images handed over as item providers (a drop or a paste that
+  /// Takes images handed over as item providers (a drop, or a paste that
   /// goes through `pasteConfiguration`), else pastes as a text view does.
   override func paste(itemProviders: [NSItemProvider]) {
     let imageProviders = itemProviders.filter { $0.canLoadObject(ofClass: UIImage.self) }
@@ -38,31 +49,78 @@ final class CNPastingTextView: UITextView {
       super.paste(itemProviders: itemProviders)
       return
     }
+    onPasting?(imageProviders.count)
     let group = DispatchGroup()
-    var images: [UIImage] = []
-    for provider in imageProviders {
+    let lock = NSLock()
+    // Kept in the providers' order, whatever order they load in.
+    var loaded = [UIImage?](repeating: nil, count: imageProviders.count)
+    for (index, provider) in imageProviders.enumerated() {
       group.enter()
       provider.loadObject(ofClass: UIImage.self) { object, _ in
-        if let image = object as? UIImage {
-          DispatchQueue.main.async { images.append(image) }
-        }
+        lock.lock()
+        loaded[index] = object as? UIImage
+        lock.unlock()
         group.leave()
       }
     }
     group.notify(queue: .main) { [weak self] in
-      self?.onImages?(images, "itemProviders")
+      self?.onImages?(loaded.compactMap { $0 }, "itemProviders")
     }
+  }
+
+  /// Lets the owner measure the text at the new width.
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    onLayout?()
+  }
+
+  /// Lets the owner give a focus asked for before there was a window.
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    onWindow?()
   }
 }
 
 /// The platform view of `CNTextView`: a multi-line native text field that
-/// reports its text and the images pasted into it over its channel.
+/// reports its text, its height, its focus and the images pasted into it
+/// over its channel.
 final class CNTextViewPlatformView: NSObject, FlutterPlatformView, UITextViewDelegate {
   /// The channel to the Dart widget.
   private let channel: FlutterMethodChannel
 
   /// The text view shown.
   private let textView = CNPastingTextView()
+
+  /// Shown over the text view while it is empty, as `UITextView` has no
+  /// placeholder of its own.
+  private let placeholderLabel = UILabel()
+
+  /// Encodes pasted images off the main thread, one paste at a time, so
+  /// the reports reach Dart in the order of the pastes.
+  private static let encodeQueue = DispatchQueue(label: "apple_native.CNTextView.encode", qos: .userInitiated)
+
+  /// The fewest lines the field is tall, as Dart sizes it.
+  private var minLines = 1
+
+  /// The most lines before the text scrolls; nil to grow without bound.
+  private var maxLines: Int?
+
+  /// When set, pasted images are scaled so their longer side is at most
+  /// this many pixels.
+  private var maxImageSide: Int?
+
+  /// When set, pasted images are encoded as JPEG at this quality, else PNG.
+  private var imageQuality: Double?
+
+  /// The width the text was last measured at, so a layout pass that keeps
+  /// the width measures nothing.
+  private var measuredWidth: CGFloat = -1
+
+  /// The height and line height last reported, so each is sent once.
+  private var reported: (height: CGFloat, lineHeight: CGFloat)?
+
+  /// Whether to take the keyboard once the view is in a window.
+  private var wantsFocus = false
 
   /// Creates the view, its text and look from [args].
   init(frame: CGRect, viewId: Int64, args: Any?, messenger: FlutterBinaryMessenger) {
@@ -71,35 +129,47 @@ final class CNTextViewPlatformView: NSObject, FlutterPlatformView, UITextViewDel
 
     let dict = args as? [String: Any] ?? [:]
     textView.frame = frame
-    textView.text = dict["text"] as? String ?? ""
-    textView.font = .systemFont(ofSize: (dict["fontSize"] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 17)
     textView.backgroundColor = .clear
     textView.delegate = self
-    if (dict["isDark"] as? NSNumber)?.boolValue == true {
-      textView.overrideUserInterfaceStyle = .dark
-    }
-    let attributed = (dict["attributed"] as? NSNumber)?.boolValue ?? false
-    textView.allowsEditingTextAttributes = attributed
-    if #available(iOS 18.0, *) {
-      textView.supportsAdaptiveImageGlyph = attributed
-    }
+    // The caller lays out the padding; no system margins on top of it.
+    textView.textContainer.lineFragmentPadding = 0
+    textView.contentInsetAdjustmentBehavior = .never
+    textView.isScrollEnabled = false
+    textView.text = dict["text"] as? String ?? ""
     textView.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [
       UTType.image.identifier,
       UTType.plainText.identifier,
       UTType.utf8PlainText.identifier,
     ])
-    textView.onImages = { [weak self] images, via in self?.send(images, via: via) }
+    textView.onPasting = { [weak self] count in
+      self?.channel.invokeMethod("pasting", arguments: ["count": count])
+    }
+    textView.onImages = { [weak self] images, via in self?.encode(images, via: via) }
+    textView.onLayout = { [weak self] in self?.layoutChanged() }
+    textView.onWindow = { [weak self] in self?.giveWantedFocus() }
+
+    placeholderLabel.numberOfLines = 1
+    placeholderLabel.lineBreakMode = .byTruncatingTail
+    placeholderLabel.isUserInteractionEnabled = false
+    textView.addSubview(placeholderLabel)
+
+    apply(dict)
 
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self else { return result(nil) }
+      let args = call.arguments as? [String: Any] ?? [:]
       switch call.method {
       case "setText":
-        self.textView.text = (call.arguments as? [String: Any])?["text"] as? String ?? ""
+        self.setText(args["text"] as? String ?? "")
+        result(nil)
+      case "setConfig":
+        self.apply(args)
         result(nil)
       case "focus":
-        self.textView.becomeFirstResponder()
+        self.focus()
         result(nil)
       case "unfocus":
+        self.wantsFocus = false
         self.textView.resignFirstResponder()
         result(nil)
       default:
@@ -111,62 +181,216 @@ final class CNTextViewPlatformView: NSObject, FlutterPlatformView, UITextViewDel
   /// The view Flutter shows.
   func view() -> UIView { textView }
 
-  /// Reports the text as it changes, first taking out any images typed in
-  /// as attachments and reporting them as pasted.
+  // MARK: Config
+
+  /// Applies the look and behaviour Dart sent, at creation or later.
+  private func apply(_ dict: [String: Any]) {
+    let fontSize = (dict["fontSize"] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 17
+    let font = UIFont.systemFont(ofSize: fontSize)
+    textView.font = font
+    placeholderLabel.font = font
+    textView.textColor = (dict["textColor"] as? NSNumber).map { ImageUtils.colorFromARGB($0.intValue) } ?? .label
+    // nil hands the tint back to the view's ancestors: the accent colour.
+    textView.tintColor = (dict["cursorColor"] as? NSNumber).map { ImageUtils.colorFromARGB($0.intValue) }
+    placeholderLabel.text = dict["placeholder"] as? String ?? ""
+    placeholderLabel.textColor =
+      (dict["placeholderColor"] as? NSNumber).map { ImageUtils.colorFromARGB($0.intValue) } ?? .placeholderText
+    textView.textContainerInset = UIEdgeInsets(
+      top: Self.cgFloat(dict["paddingTop"]),
+      left: Self.cgFloat(dict["paddingLeft"]),
+      bottom: Self.cgFloat(dict["paddingBottom"]),
+      right: Self.cgFloat(dict["paddingRight"])
+    )
+    minLines = (dict["minLines"] as? NSNumber)?.intValue ?? 1
+    maxLines = (dict["maxLines"] as? NSNumber)?.intValue
+    maxImageSide = (dict["maxImageSide"] as? NSNumber)?.intValue
+    imageQuality = (dict["imageQuality"] as? NSNumber)?.doubleValue
+
+    let isDark = (dict["isDark"] as? NSNumber)?.boolValue ?? false
+    textView.overrideUserInterfaceStyle = isDark ? .dark : .light
+    let appearance: UIKeyboardAppearance = isDark ? .dark : .light
+    if textView.keyboardAppearance != appearance {
+      textView.keyboardAppearance = appearance
+      // A keyboard already up keeps its look until it is reloaded.
+      if textView.isFirstResponder { textView.reloadInputViews() }
+    }
+
+    updatePlaceholder()
+    measure()
+  }
+
+  /// A number Dart sent as a CGFloat, zero when missing.
+  private static func cgFloat(_ value: Any?) -> CGFloat {
+    (value as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0
+  }
+
+  // MARK: Text
+
+  /// Replaces the text. Setting `text` does not call the delegate, so the
+  /// change is not reported back as the user's.
+  private func setText(_ text: String) {
+    if textView.text != text {
+      textView.text = text
+      // The undo stack holds ranges into the old text; undoing one into
+      // the new text would land on the wrong characters.
+      textView.undoManager?.removeAllActions()
+    }
+    updatePlaceholder()
+    measure()
+  }
+
+  /// Reports the user's edit and the height it leaves.
   func textViewDidChange(_ textView: UITextView) {
-    let attributed = NSMutableAttributedString(attributedString: textView.attributedText)
-    var images: [UIImage] = []
-    var ranges: [NSRange] = []
-    attributed.enumerateAttribute(.attachment, in: NSRange(location: 0, length: attributed.length)) { value, range, _ in
-      guard let attachment = value as? NSTextAttachment else { return }
-      if let image = attachment.image ?? attachment.fileWrapper?.regularFileContents.flatMap(UIImage.init(data:))
-        ?? attachment.contents.flatMap(UIImage.init(data:)) {
-        images.append(image)
-      }
-      ranges.append(range)
-    }
-    if #available(iOS 18.0, *) {
-      attributed.enumerateAttribute(.adaptiveImageGlyph, in: NSRange(location: 0, length: attributed.length)) { value, range, _ in
-        guard let glyph = value as? NSAdaptiveImageGlyph else { return }
-        if let image = UIImage(data: glyph.imageContent) { images.append(image) }
-        ranges.append(range)
-      }
-    }
-    if !ranges.isEmpty {
-      for range in ranges.sorted(by: { $0.location > $1.location }) {
-        attributed.deleteCharacters(in: range)
-      }
-      textView.attributedText = attributed
-      send(images, via: "attachment")
-    }
+    updatePlaceholder()
     channel.invokeMethod("textChanged", arguments: ["text": textView.text ?? ""])
+    measure()
   }
 
-  /// Sends [images] to Dart as PNG bytes, with the path they came by.
-  private func send(_ images: [UIImage], via: String) {
-    let bytes = images.compactMap { $0.pngData() }.map { FlutterStandardTypedData(bytes: $0) }
-    channel.invokeMethod("pastedImages", arguments: ["images": bytes, "via": via])
-  }
-}
-
-/// Makes `CNTextViewPlatformView`s.
-final class CNTextViewFactory: NSObject, FlutterPlatformViewFactory {
-  /// The messenger the views' channels use.
-  private let messenger: FlutterBinaryMessenger
-
-  /// Creates the factory for [messenger].
-  init(messenger: FlutterBinaryMessenger) {
-    self.messenger = messenger
-    super.init()
+  /// Shows the placeholder only while there is no text, at the text's
+  /// first line.
+  private func updatePlaceholder() {
+    placeholderLabel.isHidden = !textView.text.isEmpty
+    layoutPlaceholder()
   }
 
-  /// The codec of the creation arguments.
-  func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
-    FlutterStandardMessageCodec.sharedInstance()
+  /// Puts the placeholder where the first line of text starts.
+  private func layoutPlaceholder() {
+    let inset = textView.textContainerInset
+    let width = max(0, textView.bounds.width - inset.left - inset.right)
+    placeholderLabel.frame = CGRect(
+      x: inset.left,
+      y: inset.top,
+      width: width,
+      height: placeholderLabel.font.lineHeight
+    )
   }
 
-  /// Makes one view.
-  func create(withFrame frame: CGRect, viewIdentifier viewId: Int64, arguments args: Any?) -> FlutterPlatformView {
-    CNTextViewPlatformView(frame: frame, viewId: viewId, args: args, messenger: messenger)
+  // MARK: Height
+
+  /// Measures again when the width changes, as the text rewraps.
+  private func layoutChanged() {
+    let width = textView.bounds.width
+    guard width != measuredWidth else { return }
+    measuredWidth = width
+    layoutPlaceholder()
+    measure()
+  }
+
+  /// Reports the height of the text with its padding, and lets the text
+  /// scroll only past [maxLines]. While it fits, scrolling stays off, so a
+  /// new line does not scroll the text up for the frame before Flutter
+  /// grows the view.
+  private func measure() {
+    let width = textView.bounds.width
+    guard width > 0, let font = textView.font else { return }
+    let height = textView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+    let lineHeight = font.lineHeight
+    let inset = textView.textContainerInset
+    let scrolls = maxLines.map { height > CGFloat($0) * lineHeight + inset.top + inset.bottom + 1 } ?? false
+    if textView.isScrollEnabled != scrolls {
+      textView.isScrollEnabled = scrolls
+      if scrolls {
+        // Keep the caret in sight once the text first overflows.
+        DispatchQueue.main.async { [weak self] in
+          guard let self else { return }
+          self.textView.scrollRangeToVisible(self.textView.selectedRange)
+        }
+      } else {
+        textView.contentOffset = .zero
+      }
+    }
+    if let reported, reported.height == height, reported.lineHeight == lineHeight { return }
+    reported = (height, lineHeight)
+    channel.invokeMethod("heightChanged", arguments: ["height": height, "lineHeight": lineHeight])
+  }
+
+  // MARK: Focus
+
+  /// Takes the keyboard now, or once the view is in a window.
+  private func focus() {
+    if textView.window != nil {
+      textView.becomeFirstResponder()
+    } else {
+      wantsFocus = true
+    }
+  }
+
+  /// Gives a focus asked for before the view had a window.
+  private func giveWantedFocus() {
+    guard wantsFocus, textView.window != nil else { return }
+    wantsFocus = false
+    // The view joins the window inside a layout pass; take the keyboard
+    // after it.
+    DispatchQueue.main.async { [weak self] in self?.textView.becomeFirstResponder() }
+  }
+
+  /// Reports that the field took the keyboard.
+  func textViewDidBeginEditing(_ textView: UITextView) {
+    channel.invokeMethod("focusChanged", arguments: ["focused": true])
+  }
+
+  /// Reports that the field gave up the keyboard.
+  func textViewDidEndEditing(_ textView: UITextView) {
+    channel.invokeMethod("focusChanged", arguments: ["focused": false])
+  }
+
+  // MARK: Images
+
+  /// Encodes [images] off the main thread and sends them to Dart, or says
+  /// why they could not be.
+  private func encode(_ images: [UIImage], via: String) {
+    let maxSide = maxImageSide
+    let quality = imageQuality
+    Self.encodeQueue.async { [weak self] in
+      let encoded = images.map { Self.encode($0, maxSide: maxSide, quality: quality, via: via) }
+      DispatchQueue.main.async {
+        guard let self else { return }
+        if images.isEmpty {
+          self.channel.invokeMethod("failed", arguments: ["message": "The pasted images could not be read."])
+        } else if encoded.contains(where: { $0 == nil }) {
+          self.channel.invokeMethod("failed", arguments: ["message": "A pasted image could not be encoded."])
+        } else {
+          self.channel.invokeMethod("pasted", arguments: ["images": encoded.compactMap { $0 }])
+        }
+      }
+    }
+  }
+
+  /// [image] scaled to at most [maxSide] pixels on its longer side and
+  /// encoded as JPEG at [quality], or PNG without one; nil when it cannot
+  /// be encoded.
+  private static func encode(_ image: UIImage, maxSide: Int?, quality: Double?, via: String) -> [String: Any]? {
+    let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+    guard pixels.width > 0, pixels.height > 0 else { return nil }
+    let longer = max(pixels.width, pixels.height)
+    let factor = maxSide.map { min(1, CGFloat($0) / longer) } ?? 1
+    var output = image
+    // Redraw to scale down, to turn a rotated image upright (the encoders
+    // write the pixels as stored and drop the orientation), or to flatten
+    // transparency for JPEG.
+    if factor < 1 || image.imageOrientation != .up || quality != nil {
+      let size = CGSize(width: max(1, (pixels.width * factor).rounded()), height: max(1, (pixels.height * factor).rounded()))
+      let format = UIGraphicsImageRendererFormat()
+      format.scale = 1
+      format.opaque = quality != nil
+      output = UIGraphicsImageRenderer(size: size, format: format).image { context in
+        if quality != nil {
+          // JPEG has no transparency: put see-through parts on white,
+          // not black.
+          UIColor.white.setFill()
+          context.fill(CGRect(origin: .zero, size: size))
+        }
+        image.draw(in: CGRect(origin: .zero, size: size))
+      }
+    }
+    let data = quality.map { output.jpegData(compressionQuality: CGFloat($0)) } ?? output.pngData()
+    guard let data else { return nil }
+    return [
+      "bytes": FlutterStandardTypedData(bytes: data),
+      "mimeType": quality == nil ? "image/png" : "image/jpeg",
+      "width": Int((output.size.width * output.scale).rounded()),
+      "height": Int((output.size.height * output.scale).rounded()),
+      "via": via,
+    ]
   }
 }

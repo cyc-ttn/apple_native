@@ -1,12 +1,10 @@
-import 'dart:typed_data';
-
 import 'package:apple_native/apple_native.dart';
 import 'package:flutter/widgets.dart';
 
 import '../demo_page.dart';
 
-/// Demo of [CNTextView]: a plain field and one taking attributed text,
-/// each showing the images pasted into it and the path they came by.
+/// Demo of [CNTextView]: a composer-like field that grows from one line to
+/// six, with its text, its focus and the images pasted into it shown below.
 class TextViewDemo extends StatefulWidget {
   /// Creates the demo.
   const TextViewDemo({super.key});
@@ -16,36 +14,88 @@ class TextViewDemo extends StatefulWidget {
   State<TextViewDemo> createState() => _TextViewDemoState();
 }
 
-/// Holds what each field has heard.
+/// Holds what the field last reported.
 class _TextViewDemoState extends State<TextViewDemo> {
-  /// What each field's pastes were, newest first, by field.
-  final Map<String, List<String>> _heard = {'Plain': [], 'Attributed': []};
+  /// Drives the field from the buttons.
+  final CNTextViewController _controller = CNTextViewController();
 
-  /// The last image pasted into each field.
-  final Map<String, Uint8List> _last = {};
+  /// The text the field last reported.
+  String _text = '';
+
+  /// Whether the field has the keyboard.
+  bool _focused = false;
+
+  /// How many images are being encoded, shown as placeholders from the
+  /// moment of the paste.
+  int _pending = 0;
+
+  /// The images pasted, oldest first.
+  final List<CNTextViewImage> _images = [];
+
+  /// Why the last paste failed, if it did.
+  String? _failure;
+
+  /// Sets the field's text from Dart. The field does not report it back
+  /// through onChanged, so the page notes it itself.
+  void _setText(String text) {
+    _controller.setText(text);
+    setState(() => _text = _controller.text);
+  }
 
   /// Builds the page.
   @override
   Widget build(BuildContext context) {
+    final foreground = demoForeground(context);
     return DemoPage(
       title: 'CNTextView',
       children: [
-        for (final (name, attributed) in [
-          ('Plain', false),
-          ('Attributed', true),
-        ]) ...[
-          DemoLabel(name),
-          CNTextView(
-            height: 120,
-            attributed: attributed,
-            onPastedImages: (images, via) => setState(() {
-              _heard[name]!.insert(0, '${images.length} image(s) via $via');
-              if (images.isNotEmpty) _last[name] = images.first;
+        const DemoLabel('Grows from 1 to 6 lines; paste a screenshot'),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border.all(color: demoSecondary(context)),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: CNTextView(
+            controller: _controller,
+            placeholder: 'Message',
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            cursorColor: demoAccent,
+            textColor: foreground,
+            maxImageSide: 1568,
+            imageQuality: 0.85,
+            onChanged: (text) => setState(() => _text = text),
+            onFocusChanged: (focused) => setState(() => _focused = focused),
+            onImagesPasting: (count) => setState(() {
+              _pending += count;
+              _failure = null;
+            }),
+            onImagesPasted: (images) => setState(() {
+              _pending -= images.length;
+              _images.addAll(images);
+            }),
+            onImagePasteFailed: (message) => setState(() {
+              _pending = 0;
+              _failure = message;
             }),
           ),
-          for (final line in _heard[name]!) Text(line),
-          if (_last[name] case final image?)
-            SizedBox(height: 120, child: Image.memory(image)),
+        ),
+        CNButton(
+          label: 'Set text',
+          onPressed: () => _setText('Set from Dart.\nA second line.'),
+        ),
+        CNButton(label: 'Clear', onPressed: () => _setText('')),
+        CNButton(label: 'Focus', onPressed: _controller.focus),
+        CNButton(label: 'Unfocus', onPressed: _controller.unfocus),
+        Text('focused: $_focused'),
+        Text('onChanged: "$_text"'),
+        if (_pending > 0) Text('encoding $_pending image(s)…'),
+        if (_failure case final failure?) Text('failed: $failure'),
+        for (final image in _images.reversed) ...[
+          Text(
+            '${image.width}×${image.height} ${image.mimeType}, '
+            '${image.bytes.length} bytes via ${image.via}',
+          ),
+          SizedBox(height: 120, child: Image.memory(image.bytes)),
         ],
       ],
     );
