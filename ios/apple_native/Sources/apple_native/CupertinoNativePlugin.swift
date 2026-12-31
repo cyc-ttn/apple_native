@@ -73,6 +73,9 @@ public class CupertinoNativePlugin: NSObject, FlutterPlugin {
     let searchBarFactory = CupertinoSearchBarFactory(messenger: registrar.messenger())
     registrar.register(searchBarFactory, withId: "CNSearchBar")
 
+    let textViewFactory = CNTextViewFactory(messenger: registrar.messenger())
+    registrar.register(textViewFactory, withId: "CupertinoNativeTextView")
+
     // Floating island (Dynamic Island style)
     let floatingIslandFactory = FloatingIslandFactory(messenger: registrar.messenger())
     registrar.register(floatingIslandFactory, withId: "CNFloatingIsland")

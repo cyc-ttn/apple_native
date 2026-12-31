@@ -25,6 +25,7 @@ import 'demos/popup_menu_button.dart';
 import 'demos/progress_indicator.dart';
 import 'demos/scroll_edge_effect.dart';
 import 'demos/search_bar.dart';
+import 'demos/text_view.dart';
 import 'demos/search_scaffold.dart';
 import 'demos/segmented_control.dart';
 import 'demos/sidebar.dart';
@@ -79,6 +80,7 @@ final List<DemoEntry> demoEntries = <DemoEntry>[
   DemoEntry('CNPopupGesture', (_) => const PopupGestureDemo()),
   DemoEntry('CNContextMenu', (_) => const ContextMenuDemo()),
   DemoEntry('CNSearchBar', (_) => const SearchBarDemo()),
+  DemoEntry('CNTextView', (_) => const TextViewDemo(), macOS: false),
   DemoEntry('CNPageControl', (_) => const PageControlDemo(), macOS: false),
   DemoEntry('CNAlert', (_) => const AlertDemo()),
   DemoEntry('CNActionSheet', (_) => const ActionSheetDemo()),
