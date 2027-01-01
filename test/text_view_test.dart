@@ -62,6 +62,9 @@ class _HostState extends State<_Host> {
           textColor: textColor,
           placeholder: 'Message',
           onChanged: (text) => events.add('changed $text'),
+          onSelectionChanged: (selection) => events.add(
+            'selected ${selection.baseOffset}-${selection.extentOffset}',
+          ),
           onFocusChanged: (focused) => events.add('focused $focused'),
           onImagesPasting: (count) => events.add('pasting $count'),
           onImagesPasted: (images) {
@@ -240,6 +243,119 @@ void main() {
     expect(controller.text, 'hello there');
     expect(controller.isFocused, false);
     expect(sent(), isEmpty, reason: 'nothing reported is sent back');
+    await finish(tester);
+  });
+
+  testWidgets('starts the view with the caret at the end of its text', (
+    tester,
+  ) async {
+    final controller = CNTextViewController();
+    await pump(tester, controller: controller);
+    expect(creationParams()['selectionBase'], 5);
+    expect(creationParams()['selectionExtent'], 5);
+    expect(controller.selection, const TextSelection.collapsed(offset: 5));
+    await finish(tester);
+  });
+
+  testWidgets('reports the selection an edit leaves after the text', (
+    tester,
+  ) async {
+    final controller = CNTextViewController();
+    final key = await pump(tester, controller: controller);
+    await fromNative(tester, 'textChanged', {
+      'text': 'hel lo',
+      'selectionBase': 4,
+      'selectionExtent': 4,
+    });
+    expect(key.currentState!.events, ['changed hel lo', 'selected 4-4']);
+    expect(controller.selection, const TextSelection.collapsed(offset: 4));
+    await finish(tester);
+  });
+
+  testWidgets('reports the user moving the caret and selecting', (
+    tester,
+  ) async {
+    final controller = CNTextViewController();
+    final key = await pump(tester, controller: controller);
+    await fromNative(tester, 'selectionChanged', {
+      'selectionBase': 2,
+      'selectionExtent': 2,
+    });
+    await fromNative(tester, 'selectionChanged', {
+      'selectionBase': 1,
+      'selectionExtent': 4,
+    });
+    // The same selection again says nothing.
+    await fromNative(tester, 'selectionChanged', {
+      'selectionBase': 1,
+      'selectionExtent': 4,
+    });
+    expect(key.currentState!.events, ['selected 2-2', 'selected 1-4']);
+    expect(
+      controller.selection,
+      const TextSelection(baseOffset: 1, extentOffset: 4),
+    );
+    expect(sent(), isEmpty, reason: 'nothing reported is sent back');
+    await finish(tester);
+  });
+
+  testWidgets('holds a reported selection within the text', (tester) async {
+    final controller = CNTextViewController();
+    await pump(tester, controller: controller);
+    await fromNative(tester, 'selectionChanged', {
+      'selectionBase': 9,
+      'selectionExtent': 12,
+    });
+    expect(controller.selection, const TextSelection.collapsed(offset: 5));
+    await finish(tester);
+  });
+
+  testWidgets('sets the text and the selection together', (tester) async {
+    final controller = CNTextViewController();
+    final key = await pump(tester, controller: controller);
+    await controller.setText(
+      'run /review now',
+      selection: const TextSelection.collapsed(offset: 12),
+    );
+    await tester.pumpAndSettle();
+    expect(sent().single.method, 'setText');
+    expect(sent().single.arguments, {
+      'text': 'run /review now',
+      'selectionBase': 12,
+      'selectionExtent': 12,
+    });
+    expect(controller.text, 'run /review now');
+    expect(controller.selection, const TextSelection.collapsed(offset: 12));
+    expect(
+      key.currentState!.events,
+      isNot(contains('selected 12-12')),
+      reason: 'a selection set from Dart is not reported as the user\'s',
+    );
+    await finish(tester);
+  });
+
+  testWidgets('text set without a selection puts the caret at its end', (
+    tester,
+  ) async {
+    final controller = CNTextViewController();
+    await pump(tester, controller: controller);
+    await controller.setText('from dart');
+    expect(controller.selection, const TextSelection.collapsed(offset: 9));
+    await finish(tester);
+  });
+
+  testWidgets('a selection set before the view is built is where it starts', (
+    tester,
+  ) async {
+    final controller = CNTextViewController();
+    await controller.setText(
+      'early',
+      selection: const TextSelection.collapsed(offset: 2),
+    );
+    await pump(tester, controller: controller);
+    expect(creationParams()['selectionBase'], 2);
+    expect(creationParams()['selectionExtent'], 2);
+    expect(controller.selection, const TextSelection.collapsed(offset: 2));
     await finish(tester);
   });
 

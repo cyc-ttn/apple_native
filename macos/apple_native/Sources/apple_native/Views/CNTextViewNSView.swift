@@ -182,6 +182,16 @@ final class CNTextViewNSView: NSView, NSTextViewDelegate {
   /// Whether to take the keyboard once the view is in a window.
   private var wantsFocus = false
 
+  /// The text Dart last heard of, set or reported. A selection change is
+  /// reported alone only while the text is still this one; one that comes
+  /// with an edit, before `textDidChange`, goes with the edit's report
+  /// instead, so Dart never gets a selection into text it doesn't have.
+  private var reportedText = ""
+
+  /// Whether Dart is setting the text and selection, which is not the
+  /// user's doing and is not reported back.
+  private var settingText = false
+
   /// The text view's own undo stack, rather than the window's it would
   /// share with everything else in the Flutter window, so replacing the
   /// text can clear it.
@@ -217,6 +227,11 @@ final class CNTextViewNSView: NSView, NSTextViewDelegate {
     textView.textContainer?.lineFragmentPadding = 0
     textView.delegate = self
     textView.string = dict["text"] as? String ?? ""
+    reportedText = textView.string
+    // Where Dart starts the caret, which it already knows.
+    settingText = true
+    select(base: dict["selectionBase"], extent: dict["selectionExtent"])
+    settingText = false
     textView.onPasting = { [weak self] count in
       self?.channel.invokeMethod("pasting", arguments: ["count": count])
     }
@@ -236,7 +251,7 @@ final class CNTextViewNSView: NSView, NSTextViewDelegate {
       let args = call.arguments as? [String: Any] ?? [:]
       switch call.method {
       case "setText":
-        self.setText(args["text"] as? String ?? "")
+        self.setText(args["text"] as? String ?? "", base: args["selectionBase"], extent: args["selectionExtent"])
         result(nil)
       case "setConfig":
         self.apply(args)
@@ -319,26 +334,64 @@ final class CNTextViewNSView: NSView, NSTextViewDelegate {
   /// Gives the text view its own undo stack.
   func undoManager(for view: NSTextView) -> UndoManager? { ownUndoManager }
 
-  /// Replaces the text. Setting `string` does not call the delegate, so
-  /// the change is not reported back as the user's.
-  private func setText(_ text: String) {
+  /// Replaces the text and puts the selection at [base] and [extent]
+  /// (UTF-16 offsets, as Dart's string indices are), or the caret at the
+  /// end without them. Nothing of it is reported back as the user's.
+  private func setText(_ text: String, base: Any?, extent: Any?) {
+    settingText = true
+    defer { settingText = false }
+    reportedText = text
     if textView.string != text {
       textView.string = text
       // The undo stack holds ranges into the old text; undoing one into
       // the new text would land on the wrong characters.
       ownUndoManager.removeAllActions()
     }
+    select(base: base, extent: extent)
     textView.needsDisplay = true
     measure()
   }
 
-  /// Reports the user's edit and the height it leaves.
+  /// Puts the selection from [base] to [extent], held within the text, or
+  /// the caret at the end when either is missing.
+  private func select(base: Any?, extent: Any?) {
+    let length = (textView.string as NSString).length
+    let start: Int
+    let end: Int
+    if let base = (base as? NSNumber)?.intValue, let extent = (extent as? NSNumber)?.intValue {
+      start = min(max(0, min(base, extent)), length)
+      end = min(max(0, max(base, extent)), length)
+    } else {
+      start = length
+      end = length
+    }
+    let range = NSRange(location: start, length: end - start)
+    if textView.selectedRange() != range { textView.setSelectedRange(range) }
+  }
+
+  /// The selection as Dart takes it: its start and end in UTF-16 offsets.
+  private func selectionArguments() -> [String: Any] {
+    let range = textView.selectedRange()
+    return ["selectionBase": range.location, "selectionExtent": range.location + range.length]
+  }
+
+  /// Reports the user's edit with the selection it leaves, and the height.
   func textDidChange(_ notification: Notification) {
     // The placeholder shows only while empty, so it is redrawn as the text
     // comes and goes.
     textView.needsDisplay = true
-    channel.invokeMethod("textChanged", arguments: ["text": textView.string])
+    reportedText = textView.string
+    var arguments = selectionArguments()
+    arguments["text"] = textView.string
+    channel.invokeMethod("textChanged", arguments: arguments)
     measure()
+  }
+
+  /// Reports the user moving the caret or the selection. One an edit makes
+  /// before its `textDidChange` goes with that report instead.
+  func textViewDidChangeSelection(_ notification: Notification) {
+    guard !settingText, textView.string == reportedText else { return }
+    channel.invokeMethod("selectionChanged", arguments: selectionArguments())
   }
 
   // MARK: Height

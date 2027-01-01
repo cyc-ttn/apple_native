@@ -82,8 +82,8 @@ final class CNPastingTextView: UITextView {
 }
 
 /// The platform view of `CNTextView`: a multi-line native text field that
-/// reports its text, its height, its focus and the images pasted into it
-/// over its channel.
+/// reports its text, its selection, its height, its focus and the images
+/// pasted into it over its channel.
 final class CNTextViewPlatformView: NSObject, FlutterPlatformView, UITextViewDelegate {
   /// The channel to the Dart widget.
   private let channel: FlutterMethodChannel
@@ -122,6 +122,16 @@ final class CNTextViewPlatformView: NSObject, FlutterPlatformView, UITextViewDel
   /// Whether to take the keyboard once the view is in a window.
   private var wantsFocus = false
 
+  /// The text Dart last heard of, set or reported. A selection change is
+  /// reported alone only while the text is still this one; one that comes
+  /// with an edit, before `textViewDidChange`, goes with the edit's report
+  /// instead, so Dart never gets a selection into text it doesn't have.
+  private var reportedText = ""
+
+  /// Whether Dart is setting the text and selection, which is not the
+  /// user's doing and is not reported back.
+  private var settingText = false
+
   /// Creates the view, its text and look from [args].
   init(frame: CGRect, viewId: Int64, args: Any?, messenger: FlutterBinaryMessenger) {
     channel = FlutterMethodChannel(name: "CupertinoNativeTextView_\(viewId)", binaryMessenger: messenger)
@@ -136,6 +146,11 @@ final class CNTextViewPlatformView: NSObject, FlutterPlatformView, UITextViewDel
     textView.contentInsetAdjustmentBehavior = .never
     textView.isScrollEnabled = false
     textView.text = dict["text"] as? String ?? ""
+    reportedText = textView.text
+    // Where Dart starts the caret, which it already knows.
+    settingText = true
+    select(base: dict["selectionBase"], extent: dict["selectionExtent"])
+    settingText = false
     textView.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [
       UTType.image.identifier,
       UTType.plainText.identifier,
@@ -160,7 +175,7 @@ final class CNTextViewPlatformView: NSObject, FlutterPlatformView, UITextViewDel
       let args = call.arguments as? [String: Any] ?? [:]
       switch call.method {
       case "setText":
-        self.setText(args["text"] as? String ?? "")
+        self.setText(args["text"] as? String ?? "", base: args["selectionBase"], extent: args["selectionExtent"])
         result(nil)
       case "setConfig":
         self.apply(args)
@@ -226,24 +241,63 @@ final class CNTextViewPlatformView: NSObject, FlutterPlatformView, UITextViewDel
 
   // MARK: Text
 
-  /// Replaces the text. Setting `text` does not call the delegate, so the
-  /// change is not reported back as the user's.
-  private func setText(_ text: String) {
+  /// Replaces the text and puts the selection at [base] and [extent]
+  /// (UTF-16 offsets, as Dart's string indices are), or the caret at the
+  /// end without them. Nothing of it is reported back as the user's.
+  private func setText(_ text: String, base: Any?, extent: Any?) {
+    settingText = true
+    defer { settingText = false }
+    reportedText = text
     if textView.text != text {
       textView.text = text
       // The undo stack holds ranges into the old text; undoing one into
       // the new text would land on the wrong characters.
       textView.undoManager?.removeAllActions()
     }
+    select(base: base, extent: extent)
     updatePlaceholder()
     measure()
   }
 
-  /// Reports the user's edit and the height it leaves.
+  /// Puts the selection from [base] to [extent], held within the text, or
+  /// the caret at the end when either is missing.
+  private func select(base: Any?, extent: Any?) {
+    let length = (textView.text as NSString? ?? "").length
+    let start: Int
+    let end: Int
+    if let base = (base as? NSNumber)?.intValue, let extent = (extent as? NSNumber)?.intValue {
+      start = min(max(0, min(base, extent)), length)
+      end = min(max(0, max(base, extent)), length)
+    } else {
+      start = length
+      end = length
+    }
+    let range = NSRange(location: start, length: end - start)
+    if textView.selectedRange != range { textView.selectedRange = range }
+  }
+
+  /// The selection as Dart takes it: its start and end in UTF-16 offsets.
+  private func selectionArguments() -> [String: Any] {
+    let range = textView.selectedRange
+    return ["selectionBase": range.location, "selectionExtent": range.location + range.length]
+  }
+
+  /// Reports the user's edit with the selection it leaves, and the height.
   func textViewDidChange(_ textView: UITextView) {
     updatePlaceholder()
-    channel.invokeMethod("textChanged", arguments: ["text": textView.text ?? ""])
+    let text = textView.text ?? ""
+    reportedText = text
+    var arguments = selectionArguments()
+    arguments["text"] = text
+    channel.invokeMethod("textChanged", arguments: arguments)
     measure()
+  }
+
+  /// Reports the user moving the caret or the selection. One an edit makes
+  /// before its `textViewDidChange` goes with that report instead.
+  func textViewDidChangeSelection(_ textView: UITextView) {
+    guard !settingText, (textView.text ?? "") == reportedText else { return }
+    channel.invokeMethod("selectionChanged", arguments: selectionArguments())
   }
 
   /// Shows the placeholder only while there is no text, at the text's
