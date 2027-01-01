@@ -81,6 +81,19 @@ final class CNPastingTextView: UITextView {
   }
 }
 
+/// Holds the text view at the size Flutter gives the field, and clips it
+/// there: the text view itself stays at least as tall as its text.
+final class CNTextViewHost: UIView {
+  /// Called after each layout pass, so the owner can size the text view.
+  var onLayout: (() -> Void)?
+
+  /// Lets the owner size the text view to the new bounds.
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    onLayout?()
+  }
+}
+
 /// The platform view of `CNTextView`: a multi-line native text field that
 /// reports its text, its selection, its height, its focus and the images
 /// pasted into it over its channel.
@@ -88,8 +101,14 @@ final class CNTextViewPlatformView: NSObject, FlutterPlatformView, UITextViewDel
   /// The channel to the Dart widget.
   private let channel: FlutterMethodChannel
 
+  /// The view Flutter shows and sizes, holding [textView].
+  private let host = CNTextViewHost()
+
   /// The text view shown.
   private let textView = CNPastingTextView()
+
+  /// The height of the text with its padding, as last measured.
+  private var contentHeight: CGFloat = 0
 
   /// Shown over the text view while it is empty, as `UITextView` has no
   /// placeholder of its own.
@@ -138,7 +157,14 @@ final class CNTextViewPlatformView: NSObject, FlutterPlatformView, UITextViewDel
     super.init()
 
     let dict = args as? [String: Any] ?? [:]
-    textView.frame = frame
+    host.frame = frame
+    // A text view shorter than its text leaves the lines below its bounds
+    // unlaid and puts the caret on them at its top-left corner; it is kept
+    // as tall as the text instead, and the host clips it to the field.
+    host.clipsToBounds = true
+    host.addSubview(textView)
+    host.onLayout = { [weak self] in self?.layoutTextView() }
+    textView.frame = host.bounds
     textView.backgroundColor = .clear
     textView.delegate = self
     // The caller lays out the padding; no system margins on top of it.
@@ -194,7 +220,18 @@ final class CNTextViewPlatformView: NSObject, FlutterPlatformView, UITextViewDel
   }
 
   /// The view Flutter shows.
-  func view() -> UIView { textView }
+  func view() -> UIView { host }
+
+  /// Sizes the text view to the host: as tall as the host while the text
+  /// scrolls, else as tall as the text when that is taller, as it is for
+  /// the frame before Flutter grows the field or when Flutter's size falls
+  /// a fraction short of the text's.
+  private func layoutTextView() {
+    let bounds = host.bounds
+    let height = textView.isScrollEnabled ? bounds.height : max(bounds.height, contentHeight)
+    let frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
+    if textView.frame != frame { textView.frame = frame }
+  }
 
   // MARK: Config
 
@@ -341,6 +378,7 @@ final class CNTextViewPlatformView: NSObject, FlutterPlatformView, UITextViewDel
     let lineHeight = font.lineHeight
     let inset = textView.textContainerInset
     let scrolls = maxLines.map { height > CGFloat($0) * lineHeight + inset.top + inset.bottom + 1 } ?? false
+    contentHeight = height
     if textView.isScrollEnabled != scrolls {
       textView.isScrollEnabled = scrolls
       if scrolls {
@@ -353,6 +391,7 @@ final class CNTextViewPlatformView: NSObject, FlutterPlatformView, UITextViewDel
         textView.contentOffset = .zero
       }
     }
+    layoutTextView()
     if let reported, reported.height == height, reported.lineHeight == lineHeight { return }
     reported = (height, lineHeight)
     channel.invokeMethod("heightChanged", arguments: ["height": height, "lineHeight": lineHeight])
