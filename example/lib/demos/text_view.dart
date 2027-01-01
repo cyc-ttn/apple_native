@@ -4,7 +4,8 @@ import 'package:flutter/widgets.dart';
 import '../demo_page.dart';
 
 /// Demo of [CNTextView]: a composer-like field that grows from one line to
-/// six, with its text, its focus and the images pasted into it shown below.
+/// six, with its text, its selection, its focus and the images pasted into
+/// it shown below.
 class TextViewDemo extends StatefulWidget {
   /// Creates the demo.
   const TextViewDemo({super.key});
@@ -22,6 +23,9 @@ class _TextViewDemoState extends State<TextViewDemo> {
   /// The text the field last reported.
   String _text = '';
 
+  /// The selection the field last reported, or Dart last set.
+  TextSelection _selection = const TextSelection.collapsed(offset: 0);
+
   /// Whether the field has the keyboard.
   bool _focused = false;
 
@@ -37,9 +41,12 @@ class _TextViewDemoState extends State<TextViewDemo> {
 
   /// Sets the field's text from Dart. The field does not report it back
   /// through onChanged, so the page notes it itself.
-  void _setText(String text) {
-    _controller.setText(text);
-    setState(() => _text = _controller.text);
+  void _setText(String text, {TextSelection? selection}) {
+    _controller.setText(text, selection: selection);
+    setState(() {
+      _text = _controller.text;
+      _selection = _controller.selection;
+    });
   }
 
   /// Builds the page.
@@ -64,6 +71,8 @@ class _TextViewDemoState extends State<TextViewDemo> {
             maxImageSide: 1568,
             imageQuality: 0.85,
             onChanged: (text) => setState(() => _text = text),
+            onSelectionChanged: (selection) =>
+                setState(() => _selection = selection),
             onFocusChanged: (focused) => setState(() => _focused = focused),
             onImagesPasting: (count) => setState(() {
               _pending += count;
@@ -83,11 +92,22 @@ class _TextViewDemoState extends State<TextViewDemo> {
           label: 'Set text',
           onPressed: () => _setText('Set from Dart.\nA second line.'),
         ),
+        CNButton(
+          label: 'Set text, caret after "Set"',
+          onPressed: () => _setText(
+            'Set from Dart.',
+            selection: const TextSelection.collapsed(offset: 3),
+          ),
+        ),
         CNButton(label: 'Clear', onPressed: () => _setText('')),
         CNButton(label: 'Focus', onPressed: _controller.focus),
         CNButton(label: 'Unfocus', onPressed: _controller.unfocus),
         Text('focused: $_focused'),
         Text('onChanged: "$_text"'),
+        Text(
+          'onSelectionChanged: '
+          '${_selection.baseOffset}–${_selection.extentOffset}',
+        ),
         if (_pending > 0) Text('encoding $_pending image(s)…'),
         if (_failure case final failure?) Text('failed: $failure'),
         for (final image in _images.reversed) ...[

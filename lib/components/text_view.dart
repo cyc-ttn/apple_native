@@ -49,7 +49,7 @@ class CNTextViewImage {
   final String via;
 }
 
-/// Controls a [CNTextView]: its text and its focus.
+/// Controls a [CNTextView]: its text, its selection and its focus.
 ///
 /// One controller drives one field at a time.
 class CNTextViewController {
@@ -63,22 +63,49 @@ class CNTextViewController {
   /// The text set before the field was built, which it then starts with.
   String? _pendingText;
 
+  /// The selection set with [_pendingText], which the field then starts
+  /// with.
+  TextSelection? _pendingSelection;
+
   /// The text the field holds.
   String get text => _state?._text ?? _pendingText ?? '';
+
+  /// The field's selection, or its caret when collapsed, as UTF-16 offsets
+  /// into [text] (the same as Dart's `String` indices): as the user or
+  /// [setText] last left it.
+  TextSelection get selection =>
+      _state?._selection ??
+      _pendingSelection ??
+      TextSelection.collapsed(offset: text.length);
 
   /// Whether the field has the keyboard.
   bool get isFocused => _state?._focused ?? false;
 
-  /// Replaces the field's text. [CNTextView.onChanged] is not called: it
-  /// reports the user's edits only, so a caller that sets the text from its
-  /// own state does not hear the change back.
-  Future<void> setText(String text) async {
+  /// Replaces the field's text and puts the caret at [selection], or at
+  /// the text's end without one; a selection past the text is held to its
+  /// end. Neither [CNTextView.onChanged] nor [CNTextView.onSelectionChanged]
+  /// is called: they report the user's edits only, so a caller that sets
+  /// the text from its own state does not hear the change back.
+  Future<void> setText(String text, {TextSelection? selection}) async {
     final state = _state;
+    final held = _held(selection, text);
     if (state == null) {
       _pendingText = text;
+      _pendingSelection = held;
       return;
     }
-    await state._setText(text);
+    await state._setText(text, held, sendSelection: selection != null);
+  }
+
+  /// [selection] held within [text], or the caret at its end without one.
+  static TextSelection _held(TextSelection? selection, String text) {
+    if (selection == null || !selection.isValid) {
+      return TextSelection.collapsed(offset: text.length);
+    }
+    return selection.copyWith(
+      baseOffset: selection.baseOffset.clamp(0, text.length),
+      extentOffset: selection.extentOffset.clamp(0, text.length),
+    );
   }
 
   /// Gives the field the keyboard. Before the native field exists, it takes
@@ -94,7 +121,9 @@ class CNTextViewController {
 ///
 /// It grows with its text from [minLines] to [maxLines] and scrolls past
 /// that. Typing, text paste, selection, the edit menu, undo, dictation and
-/// autocorrect are all the system's own.
+/// autocorrect are all the system's own. It reports the text
+/// ([onChanged]) and the selection ([onSelectionChanged]) as the user
+/// changes them; [CNTextViewController.setText] sets both together.
 ///
 /// It also takes images pasted, which a Flutter text field cannot: from
 /// the edit menu's Paste and, on iOS, the keyboard's "Paste screenshot"
@@ -114,6 +143,7 @@ class CNTextView extends StatefulWidget {
     this.text = '',
     this.controller,
     this.onChanged,
+    this.onSelectionChanged,
     this.onFocusChanged,
     this.autofocus = false,
     this.minLines = 1,
@@ -143,6 +173,12 @@ class CNTextView extends StatefulWidget {
 
   /// Called with the text after each edit the user makes.
   final ValueChanged<String>? onChanged;
+
+  /// Called with the selection, or the caret when collapsed, each time the
+  /// user moves it or an edit does: UTF-16 offsets into the text, the same
+  /// as Dart's `String` indices. After an edit it comes after
+  /// [onChanged], so the text it indexes is the one just reported.
+  final ValueChanged<TextSelection>? onSelectionChanged;
 
   /// Called when the field takes the keyboard (true) or gives it up.
   final ValueChanged<bool>? onFocusChanged;
@@ -219,6 +255,9 @@ class _CNTextViewState extends State<CNTextView> {
   /// The text the native field holds, as last set or reported.
   late String _text;
 
+  /// The native field's selection, as last set or reported.
+  late TextSelection _selection;
+
   /// Whether the native field has the keyboard.
   bool _focused = false;
 
@@ -248,7 +287,11 @@ class _CNTextViewState extends State<CNTextView> {
     super.initState();
     _controller = widget.controller;
     _text = _controller?._pendingText ?? widget.text;
+    _selection =
+        _controller?._pendingSelection ??
+        TextSelection.collapsed(offset: _text.length);
     _controller?._pendingText = null;
+    _controller?._pendingSelection = null;
     _controller?._state = this;
     _focusOnCreate = widget.autofocus;
   }
@@ -342,7 +385,12 @@ class _CNTextViewState extends State<CNTextView> {
   @override
   Widget build(BuildContext context) {
     requireApplePlatform('CNTextView');
-    final creationParams = <String, Object?>{..._config(), 'text': _text};
+    final creationParams = <String, Object?>{
+      ..._config(),
+      'text': _text,
+      'selectionBase': _selection.baseOffset,
+      'selectionExtent': _selection.extentOffset,
+    };
     // The field takes every touch: taps place the caret, drags select and
     // scroll, and a long press brings up the edit menu.
     final gestureRecognizers = <Factory<OneSequenceGestureRecognizer>>{
@@ -387,7 +435,16 @@ class _CNTextViewState extends State<CNTextView> {
       case 'textChanged':
         final text = arguments['text']! as String;
         _text = text;
+        final selection = _selectionIn(arguments);
+        final moved = selection != null && selection != _selection;
+        if (selection != null) _selection = selection;
         widget.onChanged?.call(text);
+        if (moved) widget.onSelectionChanged?.call(selection);
+      case 'selectionChanged':
+        final selection = _selectionIn(arguments);
+        if (selection == null || selection == _selection) return;
+        _selection = selection;
+        widget.onSelectionChanged?.call(selection);
       case 'heightChanged':
         final height = (arguments['height']! as num).toDouble();
         final lineHeight = (arguments['lineHeight'] as num?)?.toDouble();
@@ -413,6 +470,18 @@ class _CNTextViewState extends State<CNTextView> {
     }
   }
 
+  /// The selection a report carries, held within the text; null when it
+  /// carries none.
+  TextSelection? _selectionIn(Map<Object?, Object?> arguments) {
+    final base = arguments['selectionBase'] as int?;
+    final extent = arguments['selectionExtent'] as int?;
+    if (base == null || extent == null) return null;
+    return TextSelection(
+      baseOffset: base.clamp(0, _text.length),
+      extentOffset: extent.clamp(0, _text.length),
+    );
+  }
+
   /// Reads one image of a `pasted` report.
   CNTextViewImage _image(Map<Object?, Object?> image) => CNTextViewImage(
     bytes: image['bytes']! as Uint8List,
@@ -422,10 +491,21 @@ class _CNTextViewState extends State<CNTextView> {
     via: image['via']! as String,
   );
 
-  /// Sets the native field's text without it reporting the change back.
-  Future<void> _setText(String text) async {
+  /// Sets the native field's text and [selection] without it reporting
+  /// the change back. The selection goes to the native field only when
+  /// [sendSelection]; else it puts the caret at the end itself.
+  Future<void> _setText(
+    String text,
+    TextSelection selection, {
+    required bool sendSelection,
+  }) async {
     _text = text;
-    await _channel?.invokeMethod<void>('setText', {'text': text});
+    _selection = selection;
+    await _channel?.invokeMethod<void>('setText', {
+      'text': text,
+      if (sendSelection) 'selectionBase': selection.baseOffset,
+      if (sendSelection) 'selectionExtent': selection.extentOffset,
+    });
   }
 
   /// Gives the field the keyboard, now or once it exists.
